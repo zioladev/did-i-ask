@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Refraktor Hybrid Spike",
+  "version": "0.0.1",
+  "description": "Feasibility spike: Firebase AI Logic hybrid inference (Gemini Nano on-device, Gemini in the cloud) inside an MV3 extension page.",
+  "minimum_chrome_version": "139",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://firebasevertexai.googleapis.com/*",
+    "https://content-firebaseappcheck.googleapis.com/*"
+  ],
+  "action": {
+    "default_title": "Open the hybrid spike page"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

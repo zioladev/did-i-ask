@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Refraktor hybrid spike</title>
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <h1>Refraktor hybrid spike</h1>
+    <p class="sub">Firebase AI Logic, hybrid inference, inside an MV3 extension page.</p>
+
+    <section>
+      <h2>1. Setup <span id="setup-state" class="pill">not saved</span></h2>
+      <label for="cfg">Firebase config (paste the whole <code>firebaseConfig</code> block from the console)</label>
+      <textarea id="cfg" rows="8" spellcheck="false" placeholder="const firebaseConfig = { apiKey: ..., authDomain: ..., projectId: ..., appId: ... };"></textarea>
+      <label for="dbg">App Check debug token</label>
+      <input id="dbg" type="password" spellcheck="false" placeholder="paste the debug token you registered in the console" />
+      <div class="row">
+        <button id="save" type="button">Save to this browser</button>
+        <button id="clear" type="button" class="ghost">Clear</button>
+      </div>
+      <p class="hint">Saved with chrome.storage.local in this browser profile only. Nothing is written to the repo.</p>
+    </section>
+
+    <section>
+      <h2>2. Device</h2>
+      <div class="row">
+        <button id="avail" type="button">Check LanguageModel.availability()</button>
+        <button id="init" type="button">initializeDeviceModel()</button>
+      </div>
+      <progress id="dl" max="1" value="0" hidden></progress>
+    </section>
+
+    <section>
+      <h2>3. Pick a tool</h2>
+      <p class="hint">Tools: <code>list_palettes</code>, <code>recommend_palette</code>, <code>check_design_drift</code></p>
+      <input id="prompt" type="text" value="Is this CSS on brand? .card { background: #1a1a1a }" />
+      <div class="row">
+        <button id="run-hybrid" type="button">Run PREFER_ON_DEVICE</button>
+        <button id="run-cloud" type="button">Run ONLY_IN_CLOUD</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Results</h2>
+      <div class="checks">
+        <div>ON_DEVICE seen: <b id="seen-device">no</b></div>
+        <div>IN_CLOUD seen: <b id="seen-cloud">no</b></div>
+      </div>
+      <pre id="log"></pre>
+    </section>
+
+    <script type="module" src="dist/spike.bundle.js"></script>
+  </body>
+</html>

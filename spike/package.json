@@ -1,0 +1,16 @@
+{
+  "name": "refraktor-hybrid-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "One-hour feasibility spike: Firebase AI Logic hybrid inference (Gemini Nano on-device, cloud fallback) inside an MV3 extension page.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "firebase": "13.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
