@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+*.log
+# Local Firebase config and App Check debug tokens never get committed.
+**/firebase-config.local.js
+**/*.local.js
+.env
+.env.*
+!.env.example
