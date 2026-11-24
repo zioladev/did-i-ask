@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101114" />
+    <title>Ziola Stage</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">Ziola Stage</div>
+      <div class="pills">
+        <span id="net" class="pill">checking network…</span>
+        <span id="store" class="pill">decks: …</span>
+        <span id="webmcp" class="pill">WebMCP: …</span>
+      </div>
+    </header>
+
+    <main>
+      <section id="library" class="library">
+        <h1>Your decks</h1>
+        <p class="sub">Stored on this device. They open with the wifi off.</p>
+        <ul id="deck-list" class="deck-list"></ul>
+      </section>
+
+      <section id="stage" class="stage" hidden>
+        <div class="slide">
+          <div id="slide-deck" class="slide-deck"></div>
+          <h2 id="slide-heading"></h2>
+          <p id="slide-body"></p>
+        </div>
+        <nav class="controls">
+          <button id="prev" type="button" aria-label="Previous slide">←</button>
+          <span id="slide-count"></span>
+          <button id="next" type="button" aria-label="Next slide">→</button>
+          <button id="close" type="button" class="ghost">All decks</button>
+        </nav>
+      </section>
+    </main>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

@@ -49,6 +49,39 @@ page (MAIN world)        extension
   model-invented argument keys against each tool's schema (e.g. `css` → `code`), executes
   each tool on the page through `executeToolOnPage`, and feeds the result back.
 
+## On-device first (hackathon work)
+
+The footer's mode switch defaults to **On-device first**. You type what you want; Refraktor
+asks [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hybrid inference
+(`InferenceMode.PREFER_ON_DEVICE`) two small structured questions:
+
+1. **Which tool?** The page's tool names become an enum constraint (`responseConstraint`
+   on device, `text/x.enum` in the cloud), so the answer can only be a real tool id. It's
+   validated again before anything is shown.
+2. **With what arguments?** The chosen tool's `inputSchema` becomes the constraint
+   (`responseJsonSchema` in the cloud). Skipped for tools that take none.
+
+The panel then shows a card: the tool, a badge for each step saying where it ran
+(`on device` or `cloud`, from `response.inferenceSource`) and how long it took, and the
+arguments, which you can edit. **Nothing runs until you press Execute.** One tool per
+request, no chaining.
+
+**Run lock.** From the moment a pick, an Execute or a model download starts until it
+settles, every control that could start another run is disabled, Enter is ignored, and each
+card's Execute works once. The hybrid module also refuses a second call while one is in
+flight. This matters on device: the SDK makes a new Prompt API session per call and destroys
+the previous one, so overlapping calls killed each other's session.
+
+Setup lives in the panel's **On-device setup** strip: the Firebase `firebaseConfig` block and
+an App Check debug token, saved with `chrome.storage.local` only. `hybrid/` holds the source
+and the esbuild config; `hybrid/dist/hybrid.bundle.js` is committed so no build step is
+needed (`cd hybrid && npm ci && npm run build` regenerates it).
+
+The **Gemini key** mode is the original autonomous loop, unchanged.
+
+`demo/` is the page the demo runs against: **Ziola Stage**, an offline speaker deck viewer
+with WebMCP tools. See [demo/README.md](demo/README.md).
+
 ## Install (unpacked)
 
 1. **Enable WebMCP in Chrome (146+).** Either flag works:

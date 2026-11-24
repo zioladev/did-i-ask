@@ -1,0 +1,16 @@
+{
+  "name": "refraktor-hybrid-panel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Firebase AI Logic hybrid inference for the Refraktor side panel, bundled for MV3.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "firebase": "13.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

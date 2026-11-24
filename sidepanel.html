@@ -32,6 +32,29 @@
       </div>
     </main>
 
+    <details id="hybrid-setup" class="hybrid-setup">
+      <summary>
+        <span>On-device setup</span>
+        <span id="hybrid-state" class="pill">not saved</span>
+      </summary>
+      <div class="hybrid-body">
+        <label for="hybrid-config">Firebase config (paste the whole <code>firebaseConfig</code> block)</label>
+        <textarea id="hybrid-config" rows="5" spellcheck="false" placeholder="const firebaseConfig = { apiKey: ..., projectId: ..., appId: ... };"></textarea>
+        <label for="hybrid-token">App Check debug token</label>
+        <input id="hybrid-token" type="password" spellcheck="false" placeholder="the debug token registered for this web app" />
+        <div class="hybrid-row">
+          <button id="hybrid-save" type="button">Save</button>
+          <button id="hybrid-clear" type="button" class="ghost">Clear</button>
+        </div>
+        <div class="hybrid-row">
+          <span class="hybrid-device">Gemini Nano: <b id="device-state">checking…</b></span>
+          <button id="device-download" type="button" class="ghost">Download model</button>
+        </div>
+        <progress id="device-progress" max="1" value="0" hidden></progress>
+        <p class="hybrid-hint">Saved with chrome.storage.local in this browser only.</p>
+      </div>
+    </details>
+
     <form id="composer" class="composer" autocomplete="off">
       <textarea
         id="input"
@@ -42,6 +65,10 @@
     </form>
 
     <footer class="footer">
+      <select id="mode" class="model" title="How Refraktor chooses a tool">
+        <option value="hybrid">On-device first</option>
+        <option value="gemini">Gemini key</option>
+      </select>
       <select id="model" class="model" title="Gemini model">
         <option value="gemini-2.5-pro">2.5 Pro</option>
         <option value="gemini-2.5-flash">2.5 Flash</option>

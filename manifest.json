@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Refraktor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "An autonomous agent that discovers and invokes a website's WebMCP tools to complete tasks on your behalf.",
   "minimum_chrome_version": "146",
   "permissions": [
@@ -9,6 +9,10 @@
     "storage",
     "activeTab",
     "scripting"
+  ],
+  "host_permissions": [
+    "https://firebasevertexai.googleapis.com/*",
+    "https://content-firebaseappcheck.googleapis.com/*"
   ],
   "optional_host_permissions": ["<all_urls>"],
   "action": {

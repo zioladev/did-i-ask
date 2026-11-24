@@ -1,8 +1,15 @@
-// sidepanel.js — chat UI + the Gemini autonomous agent loop.
+// sidepanel.js — chat UI, the on-device-first tool pick, and the Gemini autonomous agent loop.
 // Executes tools via the content-script bridge (panel → SW → content → bridge → page).
+//
+// Two modes (footer switch):
+//   • On-device first (default): Firebase AI Logic hybrid inference picks ONE tool and fills
+//     its arguments (Gemini Nano when available, cloud Gemini otherwise). The panel shows the
+//     pick, where it ran, and the arguments. Nothing runs until a human presses Execute.
+//   • Gemini key: the original autonomous loop with your own Gemini API key.
 
 import { callGemini, webmcpToolToGemini, reconcileArgs } from './gemini.js';
 import { textFromResult, resultIsError } from './results.js';
+import * as H from './hybrid/dist/hybrid.bundle.js';
 
 const MAX_LOOPS = 8;
 const TOOL_TIMEOUT_MS = 20000;
@@ -26,6 +33,16 @@ const els = {
   activate: document.getElementById('activate'),
   activateAuto: document.getElementById('activate-auto'),
   autoscan: document.getElementById('autoscan'),
+  mode: document.getElementById('mode'),
+  hybridSetup: document.getElementById('hybrid-setup'),
+  hybridState: document.getElementById('hybrid-state'),
+  hybridConfig: document.getElementById('hybrid-config'),
+  hybridToken: document.getElementById('hybrid-token'),
+  hybridSave: document.getElementById('hybrid-save'),
+  hybridClear: document.getElementById('hybrid-clear'),
+  deviceState: document.getElementById('device-state'),
+  deviceDownload: document.getElementById('device-download'),
+  deviceProgress: document.getElementById('device-progress'),
 };
 
 const ALL_URLS = { origins: ['<all_urls>'] };
@@ -36,7 +53,13 @@ const state = {
   tools: [],
   apiKey: '',
   model: DEFAULT_MODEL,
+  // The run lock. True from the moment a pick, an Execute or a model download starts until
+  // it settles. While it's true, every control that could start another run is disabled.
   busy: false,
+  // 'hybrid' (on-device first, human presses Execute) or 'gemini' (autonomous loop, own key).
+  mode: 'hybrid',
+  // The one pick card whose Execute is still live. A new pick retires it.
+  liveCard: null,
   // Bumped whenever the active tab navigates. Lets an in-flight agent turn notice the
   // page (and its tools) changed underneath it and stop, instead of calling stale tools.
   navGen: 0,
@@ -57,7 +80,18 @@ const state = {
 init();
 
 async function init() {
-  const stored = await chrome.storage.local.get(['geminiApiKey', 'geminiModel']);
+  const stored = await chrome.storage.local.get(['geminiApiKey', 'geminiModel', 'refraktorMode', 'hybridConfig', 'hybridDebugToken']);
+  if (stored.refraktorMode === 'gemini') state.mode = 'gemini';
+  els.mode.value = state.mode;
+  if (stored.hybridConfig) els.hybridConfig.value = JSON.stringify(stored.hybridConfig, null, 2);
+  if (stored.hybridDebugToken) els.hybridToken.value = stored.hybridDebugToken;
+  if (stored.hybridConfig && stored.hybridDebugToken) {
+    try {
+      H.boot(stored.hybridConfig, stored.hybridDebugToken);
+    } catch (err) {
+      appendError('On-device setup failed to start: ' + (err.message || err));
+    }
+  }
   if (stored.geminiApiKey) {
     state.apiKey = stored.geminiApiKey;
     els.apikey.value = stored.geminiApiKey;
@@ -68,6 +102,9 @@ async function init() {
 
   state.ambient = await chrome.permissions.contains(ALL_URLS).catch(() => false);
   renderAutoscan();
+  renderMode();
+  renderHybridState();
+  refreshDeviceState();
   // Wire listeners BEFORE the first scan so we don't miss the initial TOOLS_UPDATED.
   wireEvents();
   await syncActiveTab();
@@ -82,6 +119,7 @@ async function syncActiveTab() {
     // Moved to a different page — its tools and context no longer apply, so drop
     // the model's memory to avoid it referencing tools that aren't here anymore.
     state.conversation = [];
+    if (state.liveCard) state.liveCard.retire('you moved to another tab, so this pick no longer applies');
   }
   state.tabId = tab.id;
   try {
@@ -124,6 +162,22 @@ function wireEvents() {
     els.apikey.classList.toggle('saved', !!state.apiKey);
     renderKeyHint();
   });
+
+  els.mode.addEventListener('change', async () => {
+    if (state.busy) { els.mode.value = state.mode; return; }
+    state.mode = els.mode.value === 'gemini' ? 'gemini' : 'hybrid';
+    await chrome.storage.local.set({ refraktorMode: state.mode });
+    renderMode();
+    renderKeyHint();
+  });
+
+  els.hybridSave.addEventListener('click', onHybridSave);
+  els.hybridClear.addEventListener('click', async () => {
+    if (state.busy) return;
+    await chrome.storage.local.remove(['hybridConfig', 'hybridDebugToken']);
+    location.reload(); // Firebase initializes once per page
+  });
+  els.deviceDownload.addEventListener('click', onDeviceDownload);
 
   els.model.addEventListener('change', async () => {
     state.model = els.model.value;
@@ -177,6 +231,7 @@ function wireEvents() {
     if (tabId !== state.tabId) return;
     if (info.status === 'loading') {
       state.navGen += 1;
+      if (state.liveCard) state.liveCard.retire('the page changed, so this pick no longer applies');
       state.tools = [];
       state.conversation = [];
       state.needsActivation = false;
@@ -300,13 +355,18 @@ function renderActivate() {
 // like scanning "didn't work."
 function renderKeyHint() {
   const n = state.tools.length;
-  els.apikey.classList.toggle('needed', n > 0 && !state.apiKey);
+  const needsKey = state.mode === 'gemini' && !state.apiKey;
+  const needsSetup = state.mode === 'hybrid' && !H.isReady();
+  els.apikey.classList.toggle('needed', n > 0 && needsKey);
   // Only rewrite the empty state while it's still visible (before any chat messages).
   if (!els.empty || els.empty.style.display === 'none') return;
   const p = els.empty.querySelector('p');
   const hint = els.empty.querySelector('.hint');
   if (!p) return;
-  if (n > 0 && !state.apiKey) {
+  if (n > 0 && needsSetup) {
+    p.textContent = `${n} tool${n === 1 ? '' : 's'} ready on this page.`;
+    if (hint) hint.textContent = 'Open On-device setup above to start asking.';
+  } else if (n > 0 && needsKey) {
     p.textContent = `${n} tool${n === 1 ? '' : 's'} ready on this page.`;
     if (hint) hint.textContent = 'Add your Gemini API key below to start asking.';
   } else if (n > 0) {
@@ -336,9 +396,12 @@ function renderStatus() {
 
 // ── send / agent loop ───────────────────────────────────────────────────────
 async function onSend() {
+  // Enter and the ↑ button both land here; the lock makes a double-submit a no-op.
   if (state.busy) return;
   const text = els.input.value.trim();
   if (!text) return;
+
+  if (state.mode === 'hybrid') return onHybridSend(text);
 
   if (!state.apiKey) {
     appendError('Enter your Gemini API key below to start.');
@@ -561,11 +624,11 @@ function appendError(text) {
   scroll();
 }
 
-function appendThinking() {
+function appendThinking(text = 'thinking') {
   hideEmpty();
   const el = document.createElement('div');
   el.className = 'thinking';
-  el.textContent = 'thinking';
+  el.textContent = text;
   els.messages.appendChild(el);
   scroll();
   return el;
@@ -607,8 +670,279 @@ function setBusy(b) {
   state.busy = b;
   els.send.disabled = b;
   els.input.disabled = b;
+  els.mode.disabled = b;
+  els.hybridSave.disabled = b;
+  els.hybridClear.disabled = b;
+  els.deviceDownload.disabled = b;
+  if (state.liveCard) state.liveCard.setLocked(b);
 }
 function autosize() {
   els.input.style.height = 'auto';
   els.input.style.height = Math.min(els.input.scrollHeight, 140) + 'px';
+}
+
+
+// ── on-device-first mode ─────────────────────────────────────────────────────
+function renderMode() {
+  const hybrid = state.mode === 'hybrid';
+  els.hybridSetup.hidden = !hybrid;
+  els.apikey.hidden = hybrid;
+  els.model.hidden = hybrid;
+  els.input.placeholder = hybrid
+    ? 'Ask for something. You approve the tool before it runs.'
+    : "Ask the page's tools to do something…";
+}
+
+function renderHybridState() {
+  const ok = H.isReady();
+  els.hybridState.textContent = ok ? `ready · ${H.readyProject()}` : 'not saved';
+  els.hybridState.classList.toggle('ok', ok);
+  if (!ok && state.mode === 'hybrid') els.hybridSetup.open = true;
+}
+
+async function refreshDeviceState() {
+  const a = await H.deviceAvailability();
+  const label = {
+    available: 'ready on this device',
+    downloadable: 'not downloaded',
+    downloading: 'downloading…',
+    unavailable: 'not supported here (cloud only)',
+    'no-prompt-api': 'Prompt API missing (cloud only)',
+  }[a] || a;
+  els.deviceState.textContent = label;
+  els.deviceDownload.hidden = !(a === 'downloadable' || a === 'downloading');
+}
+
+async function onHybridSave() {
+  if (state.busy) return;
+  try {
+    const cfg = H.parseConfig(els.hybridConfig.value);
+    const token = els.hybridToken.value.trim();
+    if (!token) throw new Error('Paste the App Check debug token too.');
+    await chrome.storage.local.set({ hybridConfig: cfg, hybridDebugToken: token });
+    if (H.isReady()) {
+      location.reload(); // Firebase initializes once per page; reload picks up the new config
+      return;
+    }
+    H.boot(cfg, token);
+    renderHybridState();
+    renderKeyHint();
+    els.hybridSetup.open = false;
+  } catch (err) {
+    appendError('Setup: ' + (err.message || err));
+  }
+}
+
+async function onDeviceDownload() {
+  if (state.busy) return;
+  if (!H.isReady()) return appendError('Save the on-device setup first.');
+  setBusy(true);
+  els.deviceProgress.hidden = false;
+  els.deviceProgress.value = 0;
+  try {
+    // This click is the user gesture the model download needs.
+    await H.downloadDeviceModel((p) => { els.deviceProgress.value = p; });
+    els.deviceProgress.value = 1;
+  } catch (err) {
+    appendError('Model download failed: ' + (err.message || err));
+  } finally {
+    setBusy(false);
+    refreshDeviceState();
+  }
+}
+
+function sourceLabel(source) {
+  if (source === 'on_device') return 'on device';
+  if (source === 'in_cloud') return 'cloud';
+  return source || 'unknown';
+}
+
+async function onHybridSend(text) {
+  if (!H.isReady()) {
+    els.hybridSetup.open = true;
+    appendError('Save the on-device setup first (Firebase config and App Check debug token).');
+    return;
+  }
+  if (state.tools.length === 0) {
+    appendError(
+      state.needsActivation
+        ? 'This page hasn’t been scanned yet. Click the Refraktor toolbar icon to scan it.'
+        : 'No WebMCP tools found on this page. Try ↻ to re-scan.',
+    );
+    return;
+  }
+
+  els.input.value = '';
+  autosize();
+  appendMessage('user', text);
+  state.trace.push('YOU: ' + text);
+
+  // Retire the previous pick: only the newest card can run.
+  if (state.liveCard) state.liveCard.retire('replaced by a newer pick');
+
+  const tools = state.tools.slice();
+  const startGen = state.navGen;
+  setBusy(true);
+  const thinking = appendThinking('choosing a tool');
+  try {
+    const pick = await H.pickTool(tools, text, state.host);
+    state.trace.push(`PICK ${pick.tool || '(invalid)'} via ${pick.source} in ${pick.ms} ms raw=${JSON.stringify(pick.raw)}`);
+    if (!pick.tool) {
+      thinking.remove();
+      appendError(`The model answered ${JSON.stringify(pick.raw)}, which isn't a tool on this page. Nothing will run. Try rewording.`);
+      return;
+    }
+    const tool = tools.find((t) => t.name === pick.tool);
+    let args = {};
+    let fill = null;
+    if (H.toolTakesArgs(tool)) {
+      thinking.textContent = 'filling in the details';
+      fill = await H.fillArgs(tool, text);
+      args = reconcileArgs(fill.args || {}, tool.inputSchema);
+      state.trace.push(`ARGS ${tool.name} via ${fill.source} in ${fill.ms} ms ${JSON.stringify(args)}${fill.args ? '' : ' (unparsed raw=' + JSON.stringify(fill.raw) + ')'}`);
+    }
+    thinking.remove();
+    if (state.navGen !== startGen) {
+      appendError(PAGE_CHANGED);
+      return;
+    }
+    state.liveCard = appendPickCard(tool, args, pick, fill, startGen);
+  } catch (err) {
+    thinking.remove();
+    const msg = err.message || String(err);
+    appendError(msg);
+    state.trace.push('ERROR: ' + msg);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// A pick card: the chosen tool, where each step ran, the arguments (editable), and the
+// Execute button. Execute is single-use and disabled whenever the run lock is held.
+function appendPickCard(tool, args, pick, fill, gen) {
+  hideEmpty();
+  const card = document.createElement('div');
+  card.className = 'tool pick';
+
+  const head = document.createElement('div');
+  head.className = 'tool-head';
+  head.innerHTML = '<span class="label">pick</span><span class="name"></span>';
+  head.querySelector('.name').textContent = tool.name;
+
+  const badges = document.createElement('div');
+  badges.className = 'badges';
+  const badge = (step, r) => {
+    const b = document.createElement('span');
+    b.className = 'badge ' + (r.source === 'on_device' ? 'device' : 'cloud');
+    b.textContent = `${step}: ${sourceLabel(r.source)} · ${(r.ms / 1000).toFixed(1)} s`;
+    badges.appendChild(b);
+  };
+  badge('tool', pick);
+  if (fill) badge('details', fill);
+
+  const desc = document.createElement('div');
+  desc.className = 'pick-desc';
+  desc.textContent = tool.description || '';
+
+  const argsBox = document.createElement('textarea');
+  argsBox.className = 'pick-args';
+  argsBox.spellcheck = false;
+  const takesArgs = H.toolTakesArgs(tool);
+  argsBox.value = takesArgs ? JSON.stringify(args, null, 2) : '{}';
+  argsBox.rows = takesArgs ? Math.min(8, argsBox.value.split('\n').length + 1) : 1;
+  argsBox.hidden = !takesArgs;
+
+  const note = document.createElement('div');
+  note.className = 'pick-note';
+
+  const row = document.createElement('div');
+  row.className = 'pick-actions';
+  const exec = document.createElement('button');
+  exec.type = 'button';
+  exec.className = 'exec';
+  exec.textContent = 'Execute';
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'ghost';
+  dismiss.textContent = 'Dismiss';
+  row.append(exec, dismiss);
+
+  card.append(head, badges, desc, argsBox, note, row);
+  els.messages.appendChild(card);
+  scroll();
+
+  let done = false;
+  const api = {
+    setLocked(locked) {
+      if (done) return;
+      exec.disabled = locked;
+      dismiss.disabled = locked;
+      argsBox.disabled = locked;
+    },
+    retire(why) {
+      if (done) return;
+      done = true;
+      exec.disabled = true;
+      dismiss.disabled = true;
+      argsBox.disabled = true;
+      card.classList.add('retired');
+      note.textContent = why;
+      if (state.liveCard === api) state.liveCard = null;
+    },
+  };
+
+  dismiss.addEventListener('click', () => {
+    if (state.busy) return;
+    api.retire('dismissed, nothing ran');
+    state.trace.push('DISMISSED ' + tool.name);
+  });
+
+  exec.addEventListener('click', async () => {
+    // The lock: ignore a click while anything runs, and never run the same card twice.
+    if (state.busy || done) return;
+    if (state.navGen !== gen) {
+      api.retire('the page changed, so this pick no longer applies');
+      return;
+    }
+    let callArgs = {};
+    if (takesArgs) {
+      try {
+        callArgs = JSON.parse(argsBox.value || '{}');
+        if (!callArgs || typeof callArgs !== 'object' || Array.isArray(callArgs)) throw new Error('not an object');
+      } catch {
+        note.textContent = 'The arguments need to be a JSON object.';
+        return;
+      }
+      const missing = H.missingRequired(tool, callArgs);
+      if (missing.length) {
+        note.textContent = 'Missing: ' + missing.join(', ');
+        return;
+      }
+    }
+    api.retire('executed');
+    card.classList.remove('retired');
+    card.classList.add('ran');
+    setBusy(true);
+    state.trace.push('EXECUTE ' + tool.name + ' args=' + JSON.stringify(callArgs));
+    let resultText;
+    let isErr = false;
+    try {
+      const result = await executeToolOnPage(tool.name, callArgs);
+      if (result === NAVIGATION) resultText = `“${tool.name}” navigated the page; no value was returned.`;
+      else if (result === null || result === undefined) resultText = '(the tool returned no value)';
+      else {
+        resultText = textFromResult(result);
+        isErr = resultIsError(result);
+      }
+    } catch (err) {
+      resultText = `Error: ${err.message || String(err)}`;
+      isErr = true;
+    } finally {
+      setBusy(false);
+    }
+    state.trace.push('RESULT ' + tool.name + ' ' + (isErr ? 'ERROR' : 'ok') + ': ' + resultText);
+    appendToolResult(resultText, isErr);
+  });
+
+  return api;
 }
