@@ -3,10 +3,14 @@
 // Bundled by esbuild (with the Firebase SDK) into ../dist/hybrid.bundle.js, because MV3
 // extension pages can't load code from the network. sidepanel.js imports the bundle.
 //
-// Two small structured-output steps, both PREFER_ON_DEVICE (Gemini Nano first, Gemini in
-// the cloud through App Check when Nano isn't available):
+// Privacy rule: anything that carries the user's own words runs ONLY_ON_DEVICE. In
+// firebase 13.4.0, callCloudOrDevice() never calls the cloud in that mode, and the App Check
+// token is only fetched inside a cloud call, so the user's request can't leave the machine.
+// Without Gemini Nano the call is refused (DeviceUnavailable below), never rerouted.
 //   1. pickTool:  the page's tool names become an enum, so the answer can only be one of them.
 //   2. fillArgs:  the chosen tool's inputSchema becomes the response constraint.
+//   3. deviceCheck: one tiny prompt, for the Night-1 gate test.
+// PREFER_ON_DEVICE is kept for public, fixed prompts only (none wired up yet).
 // Nothing here executes a tool. The panel shows the pick and a human presses Execute.
 
 import { initializeApp } from 'firebase/app';
@@ -88,18 +92,46 @@ export function boot(cfg, debugToken) {
   projectId = cfg.projectId;
 }
 
-function modelFor(signature, onDeviceConstraint, cloudGenerationConfig) {
+export const PRIVATE = InferenceMode.ONLY_ON_DEVICE;
+export const PUBLIC = InferenceMode.PREFER_ON_DEVICE;
+
+// One GenerativeModel per (mode, constraint). Each has its own on-device adapter, so the
+// SDK's destroy-the-previous-session behaviour only applies within one model; the run
+// lock serializes calls across all of them anyway.
+function modelFor(mode, signature, onDeviceConstraint, cloudGenerationConfig) {
   if (!ai) throw new Error('Hybrid setup is not saved yet.');
-  let m = models.get(signature);
+  const key = mode + '|' + signature;
+  let m = models.get(key);
   if (!m) {
-    m = getGenerativeModel(ai, {
-      mode: InferenceMode.PREFER_ON_DEVICE,
-      onDeviceParams: { promptOptions: { responseConstraint: onDeviceConstraint } },
-      inCloudParams: { model: CLOUD_MODEL, generationConfig: cloudGenerationConfig },
-    });
-    models.set(signature, m);
+    const params = {
+      mode,
+      onDeviceParams: onDeviceConstraint ? { promptOptions: { responseConstraint: onDeviceConstraint } } : {},
+    };
+    // A private model gets no cloud config at all, so there is nothing to fall back to.
+    if (mode !== PRIVATE) params.inCloudParams = { model: CLOUD_MODEL, generationConfig: cloudGenerationConfig || {} };
+    m = getGenerativeModel(ai, params);
+    models.set(key, m);
   }
   return m;
+}
+
+// Raised instead of calling a private model when Nano can't run here.
+export class DeviceUnavailable extends Error {
+  constructor(availability) {
+    super(
+      'Gemini Nano isn\u2019t available on this machine (' + availability + '), so this request ' +
+      'was not sent anywhere. Refraktor only reads your words on device.',
+    );
+    this.code = 'device-unavailable';
+    this.availability = availability;
+  }
+}
+
+// ONLY_ON_DEVICE with a model that is merely "downloadable" would try to create a session
+// (and trigger a download) without a user gesture. Check first and refuse cleanly.
+async function requireDevice() {
+  const a = await deviceAvailability();
+  if (a !== 'available') throw new DeviceUnavailable(a);
 }
 
 // ── device model ────────────────────────────────────────────────────────────
@@ -115,7 +147,7 @@ export async function deviceAvailability() {
 // Needs a user gesture (the button click). Any hybrid model can trigger the download.
 export function downloadDeviceModel(onProgress) {
   return exclusive(async () => {
-    const m = modelFor('__download__', { type: 'string' }, {});
+    const m = modelFor(PRIVATE, '__download__', null);
     await m.initializeDeviceModel((p) => onProgress && onProgress(p));
   });
 }
@@ -148,11 +180,8 @@ export function pickTool(tools, userText, host) {
   return exclusive(async () => {
     const names = tools.map((t) => t.name);
     if (names.length === 0) throw new Error('This page has no tools to pick from.');
-    const model = modelFor(
-      'pick:' + JSON.stringify(names),
-      { type: 'string', enum: names },
-      { responseMimeType: 'text/x.enum', responseSchema: Schema.enumString({ enum: names }) },
-    );
+    await requireDevice();
+    const model = modelFor(PRIVATE, 'pick:' + JSON.stringify(names), { type: 'string', enum: names });
     const t0 = performance.now();
     const result = await model.generateContent(pickPrompt(tools, userText, host));
     const ms = Math.round(performance.now() - t0);
@@ -212,11 +241,8 @@ function fillPrompt(tool, userText) {
 export function fillArgs(tool, userText) {
   return exclusive(async () => {
     const constraint = constraintFromSchema(tool.inputSchema);
-    const model = modelFor(
-      'args:' + tool.name + ':' + JSON.stringify(constraint),
-      constraint,
-      { responseMimeType: 'application/json', responseJsonSchema: constraint },
-    );
+    await requireDevice();
+    const model = modelFor(PRIVATE, 'args:' + tool.name + ':' + JSON.stringify(constraint), constraint);
     const t0 = performance.now();
     const result = await model.generateContent(fillPrompt(tool, userText));
     const ms = Math.round(performance.now() - t0);
@@ -237,3 +263,35 @@ export function missingRequired(tool, args) {
   const req = (tool && tool.inputSchema && Array.isArray(tool.inputSchema.required)) ? tool.inputSchema.required : [];
   return req.filter((k) => args == null || args[k] === undefined || args[k] === null || args[k] === '');
 }
+
+// ── Night-1 gate ────────────────────────────────────────────────────────────
+// Proves the Prompt API is reachable from the side panel and that a private model really
+// answers on device. Reports what it saw instead of throwing, so the panel can show it all.
+export function deviceCheck() {
+  return exclusive(async () => {
+    const report = {
+      promptApiInPanel: typeof self.LanguageModel !== 'undefined',
+      availability: await deviceAvailability(),
+      source: null,
+      ms: null,
+      answer: null,
+      error: null,
+    };
+    if (report.availability !== 'available') return report;
+    try {
+      const model = modelFor(PRIVATE, 'gate', { type: 'string', enum: ['ready'] });
+      const t0 = performance.now();
+      const r = await model.generateContent('Reply with the single word: ready');
+      report.ms = Math.round(performance.now() - t0);
+      report.source = r.response.inferenceSource;
+      report.answer = normalizePick(r.response.text());
+    } catch (e) {
+      report.error = e.message || String(e);
+    }
+    return report;
+  });
+}
+
+// Kept so a later public, fixed prompt (the checkout-options comparison) can use the cloud
+// fallback. Exported only to make the split explicit; nothing calls it yet.
+export const CLOUD_ENUM = (values) => ({ responseMimeType: 'text/x.enum', responseSchema: Schema.enumString({ enum: values }) });

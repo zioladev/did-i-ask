@@ -383,3 +383,5 @@ body {
 .pick-note { color: var(--text-faint); font-size: 11px; min-height: 0; margin: 4px 0; }
 .pick-note:empty { display: none; }
 .pick-actions { display: flex; gap: 8px; margin-top: 6px; }
+.msg.privacy .bubble { border: 1px solid var(--ok); color: var(--ok); background: transparent; white-space: pre-wrap; }
+.msg.agent .bubble, .msg.error .bubble { white-space: pre-wrap; }

@@ -49,28 +49,35 @@ page (MAIN world)        extension
   model-invented argument keys against each tool's schema (e.g. `css` → `code`), executes
   each tool on the page through `executeToolOnPage`, and feeds the result back.
 
-## On-device first (hackathon work)
+## On device (hackathon work)
 
-The footer's mode switch defaults to **On-device first**. You type what you want; Refraktor
-asks [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) hybrid inference
-(`InferenceMode.PREFER_ON_DEVICE`) two small structured questions:
+The footer's mode switch defaults to **On device**. You type what you want, and Refraktor
+asks Gemini Nano, through [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) with
+`InferenceMode.ONLY_ON_DEVICE`, two small structured questions:
 
-1. **Which tool?** The page's tool names become an enum constraint (`responseConstraint`
-   on device, `text/x.enum` in the cloud), so the answer can only be a real tool id. It's
-   validated again before anything is shown.
-2. **With what arguments?** The chosen tool's `inputSchema` becomes the constraint
-   (`responseJsonSchema` in the cloud). Skipped for tools that take none.
+1. **Which tool?** The page's tool names become an enum constraint, so the answer can only
+   be a real tool id. It's validated again before anything is shown.
+2. **With what arguments?** The chosen tool's `inputSchema` becomes the constraint. Skipped
+   for tools that take none.
 
-The panel then shows a card: the tool, a badge for each step saying where it ran
-(`on device` or `cloud`, from `response.inferenceSource`) and how long it took, and the
-arguments, which you can edit. **Nothing runs until you press Execute.** One tool per
-request, no chaining.
+**Your words stay on this machine.** Every call that carries your request is a private
+model with no cloud config. In firebase 13.4.0, `ONLY_ON_DEVICE` never calls the cloud, and
+the App Check token is only fetched inside a cloud call. On a machine without Nano the panel
+says so and sends nothing; it never reroutes. `PREFER_ON_DEVICE` is reserved for fixed,
+public prompts.
 
-**Run lock.** From the moment a pick, an Execute or a model download starts until it
-settles, every control that could start another run is disabled, Enter is ignored, and each
-card's Execute works once. The hybrid module also refuses a second call while one is in
-flight. This matters on device: the SDK makes a new Prompt API session per call and destroys
-the previous one, so overlapping calls killed each other's session.
+The panel then shows a card: the tool, a badge for each step with the SDK's own
+`response.inferenceSource` and the time it took, and the arguments, which you can edit.
+**Nothing runs until you press Execute.** One tool per request, no chaining.
+
+**Run lock.** From the moment a pick, an Execute, a model download or the gate check starts
+until it settles, every control that could start another run is disabled, Enter is ignored,
+and each card's Execute works once. The hybrid module also refuses a second call while one is
+in flight. On device this matters: the SDK makes a new Prompt API session per call and
+destroys the previous one, so overlapping calls killed each other's session.
+
+**Night-1 gate.** *On-device setup → Run on-device check* reports whether the Prompt API is
+reachable from the side panel and runs one tiny private prompt, showing `inferenceSource`.
 
 Setup lives in the panel's **On-device setup** strip: the Firebase `firebaseConfig` block and
 an App Check debug token, saved with `chrome.storage.local` only. `hybrid/` holds the source
@@ -79,8 +86,10 @@ needed (`cd hybrid && npm ci && npm run build` regenerates it).
 
 The **Gemini key** mode is the original autonomous loop, unchanged.
 
-`demo/` is the page the demo runs against: **Ziola Stage**, an offline speaker deck viewer
-with WebMCP tools. See [demo/README.md](demo/README.md).
+`shop/` is **Slice of Truth Pizza**, the demo page: one WebMCP tool, `place_order`, whose
+receipt lists exactly the fields the shop received. Its "Gate diagnostics" box shows which
+WebMCP surfaces the page sees, whether registration worked, and what a consumer reads back.
+It's a classic script, so it also works opened from a `file://` path.
 
 ## Install (unpacked)
 

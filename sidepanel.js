@@ -2,9 +2,10 @@
 // Executes tools via the content-script bridge (panel → SW → content → bridge → page).
 //
 // Two modes (footer switch):
-//   • On-device first (default): Firebase AI Logic hybrid inference picks ONE tool and fills
-//     its arguments (Gemini Nano when available, cloud Gemini otherwise). The panel shows the
-//     pick, where it ran, and the arguments. Nothing runs until a human presses Execute.
+//   • On device (default): Firebase AI Logic picks ONE tool and fills its arguments with
+//     Gemini Nano, ONLY_ON_DEVICE, so your words never leave this machine. Without Nano it
+//     says so and sends nothing. The panel shows the pick, where it ran, and the arguments.
+//     Nothing runs until a human presses Execute.
 //   • Gemini key: the original autonomous loop with your own Gemini API key.
 
 import { callGemini, webmcpToolToGemini, reconcileArgs } from './gemini.js';
@@ -43,6 +44,7 @@ const els = {
   deviceState: document.getElementById('device-state'),
   deviceDownload: document.getElementById('device-download'),
   deviceProgress: document.getElementById('device-progress'),
+  gateCheck: document.getElementById('gate-check'),
 };
 
 const ALL_URLS = { origins: ['<all_urls>'] };
@@ -178,6 +180,7 @@ function wireEvents() {
     location.reload(); // Firebase initializes once per page
   });
   els.deviceDownload.addEventListener('click', onDeviceDownload);
+  els.gateCheck.addEventListener('click', onGateCheck);
 
   els.model.addEventListener('change', async () => {
     state.model = els.model.value;
@@ -674,6 +677,7 @@ function setBusy(b) {
   els.hybridSave.disabled = b;
   els.hybridClear.disabled = b;
   els.deviceDownload.disabled = b;
+  els.gateCheck.disabled = b;
   if (state.liveCard) state.liveCard.setLocked(b);
 }
 function autosize() {
@@ -689,7 +693,7 @@ function renderMode() {
   els.apikey.hidden = hybrid;
   els.model.hidden = hybrid;
   els.input.placeholder = hybrid
-    ? 'Ask for something. You approve the tool before it runs.'
+    ? 'Ask for something. It stays on this device, and you approve the tool before it runs.'
     : "Ask the page's tools to do something…";
 }
 
@@ -706,8 +710,8 @@ async function refreshDeviceState() {
     available: 'ready on this device',
     downloadable: 'not downloaded',
     downloading: 'downloading…',
-    unavailable: 'not supported here (cloud only)',
-    'no-prompt-api': 'Prompt API missing (cloud only)',
+    unavailable: 'not supported on this machine',
+    'no-prompt-api': 'Prompt API missing in this panel',
   }[a] || a;
   els.deviceState.textContent = label;
   els.deviceDownload.hidden = !(a === 'downloadable' || a === 'downloading');
@@ -810,10 +814,53 @@ async function onHybridSend(text) {
   } catch (err) {
     thinking.remove();
     const msg = err.message || String(err);
-    appendError(msg);
-    state.trace.push('ERROR: ' + msg);
+    if (err && err.code === 'device-unavailable') {
+      appendPrivacyNote(msg);
+      state.trace.push('ON-DEVICE ONLY: ' + msg);
+    } else {
+      appendError(msg);
+      state.trace.push('ERROR: ' + msg);
+    }
   } finally {
     setBusy(false);
+  }
+}
+
+// Not an error: the promise working as designed on a machine without Nano.
+function appendPrivacyNote(text) {
+  hideEmpty();
+  const wrap = document.createElement('div');
+  wrap.className = 'msg privacy';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  wrap.appendChild(bubble);
+  els.messages.appendChild(wrap);
+  scroll();
+}
+
+// ── Night-1 gate: is Nano reachable from the side panel? ──────────────────
+async function onGateCheck() {
+  if (state.busy) return;
+  if (!H.isReady()) return appendError('Save the on-device setup first.');
+  setBusy(true);
+  try {
+    const r = await H.deviceCheck();
+    const lines = [
+      'Gate check (side panel)',
+      `Prompt API in this panel: ${r.promptApiInPanel ? 'yes' : 'NO'}`,
+      `Nano availability: ${r.availability}`,
+    ];
+    if (r.source) lines.push(`Test prompt: inferenceSource=${r.source}, answer=${JSON.stringify(r.answer)}, ${r.ms} ms`);
+    if (r.error) lines.push(`Test prompt failed: ${r.error}`);
+    const pass = r.promptApiInPanel && r.source === 'on_device';
+    lines.push(pass ? 'PASS: Nano answers inside the side panel.' : 'NOT YET: see the lines above.');
+    const text = lines.join('\n');
+    state.trace.push(text);
+    (pass ? appendMessage('agent', text) : appendError(text));
+  } finally {
+    setBusy(false);
+    refreshDeviceState();
   }
 }
 

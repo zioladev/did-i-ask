@@ -50,6 +50,10 @@
           <span class="hybrid-device">Gemini Nano: <b id="device-state">checking…</b></span>
           <button id="device-download" type="button" class="ghost">Download model</button>
         </div>
+        <div class="hybrid-row">
+          <span class="hybrid-device">Night-1 gate</span>
+          <button id="gate-check" type="button" class="ghost">Run on-device check</button>
+        </div>
         <progress id="device-progress" max="1" value="0" hidden></progress>
         <p class="hybrid-hint">Saved with chrome.storage.local in this browser only.</p>
       </div>
@@ -66,7 +70,7 @@
 
     <footer class="footer">
       <select id="mode" class="model" title="How Refraktor chooses a tool">
-        <option value="hybrid">On-device first</option>
+        <option value="hybrid">On device</option>
         <option value="gemini">Gemini key</option>
       </select>
       <select id="model" class="model" title="Gemini model">
