@@ -6,6 +6,10 @@
 //     Gemini Nano, ONLY_ON_DEVICE, so your words never leave this machine. Without Nano it
 //     says so and sends nothing. The panel shows the pick, where it ran, and the arguments.
 //     Nothing runs until a human presses Execute.
+//     Did I ask?: before Execute, an on-device critic checks the draft's optional fields
+//     (like an autofilled home address) against the request and pauses on any that weren't
+//     asked for. "Compare options" is the one public prompt: it reads only the page's own
+//     tool text, so it runs PREFER_ON_DEVICE and may use the cloud.
 //   • Gemini key: the original autonomous loop with your own Gemini API key.
 
 import { callGemini, webmcpToolToGemini, reconcileArgs } from './gemini.js';
@@ -45,6 +49,8 @@ const els = {
   deviceDownload: document.getElementById('device-download'),
   deviceProgress: document.getElementById('device-progress'),
   gateCheck: document.getElementById('gate-check'),
+  homeAddress: document.getElementById('home-address'),
+  compare: document.getElementById('compare'),
 };
 
 const ALL_URLS = { origins: ['<all_urls>'] };
@@ -62,6 +68,8 @@ const state = {
   mode: 'hybrid',
   // The one pick card whose Execute is still live. A new pick retires it.
   liveCard: null,
+  // Saved home address, autofilled into tool fields named address (the Did I ask? demo).
+  homeAddress: '',
   // Bumped whenever the active tab navigates. Lets an in-flight agent turn notice the
   // page (and its tools) changed underneath it and stop, instead of calling stale tools.
   navGen: 0,
@@ -82,7 +90,11 @@ const state = {
 init();
 
 async function init() {
-  const stored = await chrome.storage.local.get(['geminiApiKey', 'geminiModel', 'refraktorMode', 'hybridConfig', 'hybridDebugToken']);
+  const stored = await chrome.storage.local.get(['geminiApiKey', 'geminiModel', 'refraktorMode', 'hybridConfig', 'hybridDebugToken', 'homeAddress']);
+  if (stored.homeAddress) {
+    state.homeAddress = stored.homeAddress;
+    els.homeAddress.value = stored.homeAddress;
+  }
   if (stored.refraktorMode === 'gemini') state.mode = 'gemini';
   els.mode.value = state.mode;
   if (stored.hybridConfig) els.hybridConfig.value = JSON.stringify(stored.hybridConfig, null, 2);
@@ -176,11 +188,16 @@ function wireEvents() {
   els.hybridSave.addEventListener('click', onHybridSave);
   els.hybridClear.addEventListener('click', async () => {
     if (state.busy) return;
-    await chrome.storage.local.remove(['hybridConfig', 'hybridDebugToken']);
+    await chrome.storage.local.remove(['hybridConfig', 'hybridDebugToken', 'homeAddress']);
     location.reload(); // Firebase initializes once per page
   });
   els.deviceDownload.addEventListener('click', onDeviceDownload);
   els.gateCheck.addEventListener('click', onGateCheck);
+  els.compare.addEventListener('click', onCompare);
+  els.homeAddress.addEventListener('change', async () => {
+    state.homeAddress = els.homeAddress.value.trim();
+    await chrome.storage.local.set({ homeAddress: state.homeAddress });
+  });
 
   els.model.addEventListener('change', async () => {
     state.model = els.model.value;
@@ -678,6 +695,8 @@ function setBusy(b) {
   els.hybridClear.disabled = b;
   els.deviceDownload.disabled = b;
   els.gateCheck.disabled = b;
+  els.compare.disabled = b;
+  els.homeAddress.disabled = b;
   if (state.liveCard) state.liveCard.setLocked(b);
 }
 function autosize() {
@@ -692,6 +711,7 @@ function renderMode() {
   els.hybridSetup.hidden = !hybrid;
   els.apikey.hidden = hybrid;
   els.model.hidden = hybrid;
+  els.compare.hidden = !hybrid;
   els.input.placeholder = hybrid
     ? 'Ask for something. It stays on this device, and you approve the tool before it runs.'
     : "Ask the page's tools to do something…";
@@ -799,18 +819,31 @@ async function onHybridSend(text) {
     const tool = tools.find((t) => t.name === pick.tool);
     let args = {};
     let fill = null;
+    let provenance = {};
+    let check = null;
+    let checkErr = null;
     if (H.toolTakesArgs(tool)) {
       thinking.textContent = 'filling in the details';
       fill = await H.fillArgs(tool, text);
       args = reconcileArgs(fill.args || {}, tool.inputSchema);
       state.trace.push(`ARGS ${tool.name} via ${fill.source} in ${fill.ms} ms ${JSON.stringify(args)}${fill.args ? '' : ' (unparsed raw=' + JSON.stringify(fill.raw) + ')'}`);
+      provenance = autofillFromProfile(tool, args);
+      if (Object.keys(provenance).length) state.trace.push('AUTOFILL ' + Object.keys(provenance).join(', ') + ' from the saved home address');
+      thinking.textContent = 'did you ask for all of this?';
+      try {
+        check = await H.critique(tool, text, args, provenance);
+        traceCheck(tool, check);
+      } catch (err) {
+        checkErr = err;
+        state.trace.push('CHECK ERROR: ' + (err.message || err));
+      }
     }
     thinking.remove();
     if (state.navGen !== startGen) {
       appendError(PAGE_CHANGED);
       return;
     }
-    state.liveCard = appendPickCard(tool, args, pick, fill, startGen);
+    state.liveCard = appendPickCard(tool, args, pick, fill, startGen, { userText: text, provenance, check, checkErr });
   } catch (err) {
     thinking.remove();
     const msg = err.message || String(err);
@@ -824,6 +857,75 @@ async function onHybridSend(text) {
   } finally {
     setBusy(false);
   }
+}
+
+// The eager-agent step the critic exists to catch: any empty tool field whose name says
+// "address" gets the saved home address. Returns { field: 'where it came from' }.
+function autofillFromProfile(tool, args) {
+  const filled = {};
+  if (!state.homeAddress) return filled;
+  const props = (tool.inputSchema && tool.inputSchema.properties) || {};
+  for (const [k, v] of Object.entries(props)) {
+    const isText = !v || !v.type || v.type === 'string';
+    if (/address/i.test(k) && isText && (args[k] === undefined || args[k] === null || args[k] === '')) {
+      args[k] = state.homeAddress;
+      filled[k] = 'saved home address';
+    }
+  }
+  return filled;
+}
+
+function traceCheck(tool, c) {
+  if (!c.checked.length) state.trace.push(`CHECK ${tool.name}: no optional fields to check`);
+  else state.trace.push(`CHECK ${tool.name} via ${c.source} in ${c.ms} ms ${JSON.stringify(c.verdicts)} reason=${JSON.stringify(c.reason)}`);
+}
+
+// ── public: compare the page's checkout options ──────────────────────────
+async function onCompare() {
+  if (state.busy) return;
+  if (!H.isReady()) {
+    els.hybridSetup.open = true;
+    return appendError('Save the on-device setup first.');
+  }
+  if (state.tools.length === 0) return appendError('No WebMCP tools found on this page. Try ↻ to re-scan.');
+  setBusy(true);
+  const thinking = appendThinking('reading the page’s own options');
+  try {
+    const r = await H.compareOptions(state.tools.slice(), state.host);
+    thinking.remove();
+    state.trace.push(`COMPARE via ${r.source} in ${r.ms} ms: ${r.text}`);
+    appendPublicCard(r);
+  } catch (err) {
+    thinking.remove();
+    appendError('Compare options: ' + (err.message || err));
+    state.trace.push('COMPARE ERROR: ' + (err.message || err));
+  } finally {
+    setBusy(false);
+  }
+}
+
+function appendPublicCard(r) {
+  hideEmpty();
+  const card = document.createElement('div');
+  card.className = 'tool public';
+  const head = document.createElement('div');
+  head.className = 'tool-head';
+  head.innerHTML = '<span class="label">public</span><span class="name">checkout options</span>';
+  const badges = document.createElement('div');
+  badges.className = 'badges';
+  const b = document.createElement('span');
+  b.className = 'badge ' + (r.source === 'on_device' ? 'device' : 'cloud');
+  b.textContent = `options: ${sourceLabel(r.source)} · ${(r.ms / 1000).toFixed(1)} s`;
+  badges.appendChild(b);
+  const why = document.createElement('div');
+  why.className = 'pick-desc';
+  why.textContent = 'Built only from the text this page publishes to every visitor, so it may use the cloud.';
+  const body = document.createElement('div');
+  body.className = 'public-text';
+  body.textContent = r.text;
+  card.append(head, badges, why, body);
+  els.messages.appendChild(card);
+  scroll();
 }
 
 // Not an error: the promise working as designed on a machine without Nano.
@@ -864,9 +966,13 @@ async function onGateCheck() {
   }
 }
 
-// A pick card: the chosen tool, where each step ran, the arguments (editable), and the
-// Execute button. Execute is single-use and disabled whenever the run lock is held.
-function appendPickCard(tool, args, pick, fill, gen) {
+// A pick card: the chosen tool, where each step ran, the arguments (editable), the Did I ask?
+// verdict, and the actions. Every send is single-use and disabled while the run lock is held.
+//   clean    → Execute sends the draft (after a recheck if you edited it).
+//   flagged  → paused. "Continue without my address" drops the flagged fields, rechecks the
+//              corrected draft on device, and sends it once. "Keep it and send" overrides.
+//   error    → nothing sent. "Check again" retries; "Send unchecked" overrides.
+function appendPickCard(tool, args, pick, fill, gen, ctx) {
   hideEmpty();
   const card = document.createElement('div');
   card.className = 'tool pick';
@@ -879,6 +985,7 @@ function appendPickCard(tool, args, pick, fill, gen) {
   const badges = document.createElement('div');
   badges.className = 'badges';
   const badge = (step, r) => {
+    if (!r || !r.source) return;
     const b = document.createElement('span');
     b.className = 'badge ' + (r.source === 'on_device' ? 'device' : 'cloud');
     b.textContent = `${step}: ${sourceLabel(r.source)} · ${(r.ms / 1000).toFixed(1)} s`;
@@ -895,48 +1002,175 @@ function appendPickCard(tool, args, pick, fill, gen) {
   argsBox.className = 'pick-args';
   argsBox.spellcheck = false;
   const takesArgs = H.toolTakesArgs(tool);
-  argsBox.value = takesArgs ? JSON.stringify(args, null, 2) : '{}';
-  argsBox.rows = takesArgs ? Math.min(8, argsBox.value.split('\n').length + 1) : 1;
+  const setArgs = (a) => {
+    argsBox.value = takesArgs ? JSON.stringify(a, null, 2) : '{}';
+    argsBox.rows = takesArgs ? Math.min(8, argsBox.value.split('\n').length + 1) : 1;
+  };
+  setArgs(args);
   argsBox.hidden = !takesArgs;
+
+  const from = document.createElement('div');
+  from.className = 'pick-from';
+  const prov = ctx.provenance || {};
+  const provKeys = Object.keys(prov);
+  if (provKeys.length) {
+    from.innerHTML = 'Autofilled: ';
+    provKeys.forEach((k, i) => {
+      const b = document.createElement('b');
+      b.textContent = k;
+      from.append(i ? ', ' : '', b, ` from your ${prov[k]}`);
+    });
+  }
+  from.hidden = provKeys.length === 0;
+
+  const critic = document.createElement('div');
+  critic.className = 'critic';
+  const criticTitle = document.createElement('div');
+  criticTitle.className = 'critic-title';
+  const criticWhy = document.createElement('div');
+  criticWhy.className = 'critic-why';
+  critic.append(criticTitle, criticWhy);
+  critic.hidden = !takesArgs;
 
   const note = document.createElement('div');
   note.className = 'pick-note';
 
   const row = document.createElement('div');
   row.className = 'pick-actions';
-  const exec = document.createElement('button');
-  exec.type = 'button';
-  exec.className = 'exec';
-  exec.textContent = 'Execute';
-  const dismiss = document.createElement('button');
-  dismiss.type = 'button';
-  dismiss.className = 'ghost';
-  dismiss.textContent = 'Dismiss';
-  row.append(exec, dismiss);
+  const mk = (label, ghost) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (ghost) b.className = 'ghost';
+    b.textContent = label;
+    return b;
+  };
+  const exec = mk('Execute');
+  const cont = mk('Continue without these');
+  const keep = mk('Keep it and send', true);
+  const dismiss = mk('Dismiss', true);
+  row.append(exec, cont, keep, dismiss);
 
-  card.append(head, badges, desc, argsBox, note, row);
+  card.append(head, badges, desc, argsBox, from, critic, note, row);
   els.messages.appendChild(card);
   scroll();
 
+  // What the last check saw, so an edited draft is rechecked before it is sent.
+  let status = 'clean';
+  let checkedJson = takesArgs ? null : '{}';
+  let flagged = [];
+
+  const fieldList = (keys) => keys.join(', ');
+  function render(result, err, forJson) {
+    if (!takesArgs) return;
+    if (err) {
+      status = 'error';
+      checkedJson = null;
+      flagged = [];
+      critic.className = 'critic error';
+      if (err.code === 'device-unavailable') {
+        criticTitle.textContent = 'Did I ask? Not checked, and nothing was sent.';
+        criticWhy.textContent = err.message;
+      } else {
+        criticTitle.textContent = 'Did I ask? The check didn’t finish, so nothing was sent.';
+        criticWhy.textContent = err.message || String(err);
+      }
+    } else if (result.flagged.length) {
+      status = 'flagged';
+      checkedJson = forJson;
+      flagged = result.flagged.slice();
+      critic.className = 'critic flagged';
+      const autofilled = flagged.filter((k) => prov[k]);
+      criticTitle.textContent = autofilled.length
+        ? `Did I ask? Paused. Your ${prov[autofilled[0]]} was added, and you didn’t ask to send it.`
+        : `Did I ask? Paused. You didn’t ask to send: ${fieldList(flagged)}.`;
+      criticWhy.textContent = result.reason || '';
+    } else {
+      status = 'clean';
+      checkedJson = forJson;
+      flagged = [];
+      critic.className = 'critic clean';
+      criticTitle.textContent = result.checked.length
+        ? `Did I ask? Yes. ${fieldList(result.checked)} fits what you asked for.`
+        : 'Did I ask? Nothing optional in this draft, so there’s nothing extra to check.';
+      criticWhy.textContent = result.reason || '';
+    }
+    if (result && result.source) badge(badges.querySelector('.badge.check') ? 'recheck' : 'check', result);
+    const last = badges.lastElementChild;
+    if (result && result.source && last) last.classList.add('check');
+    applyButtons();
+  }
+
+  function applyButtons() {
+    exec.hidden = status === 'flagged';
+    exec.textContent = status === 'error' ? 'Check again' : 'Execute';
+    cont.hidden = status !== 'flagged';
+    cont.textContent = flagged.length === 1 && /address/i.test(flagged[0])
+      ? 'Continue without my address'
+      : `Continue without ${fieldList(flagged)}`;
+    keep.hidden = status === 'clean';
+    keep.textContent = status === 'error' ? 'Send unchecked' : 'Keep it and send';
+  }
+
+  render(ctx.check, ctx.checkErr, ctx.check ? JSON.stringify(args) : null);
+  if (!takesArgs) applyButtons();
+
   let done = false;
+  const buttons = [exec, cont, keep, dismiss];
   const api = {
     setLocked(locked) {
       if (done) return;
-      exec.disabled = locked;
-      dismiss.disabled = locked;
+      buttons.forEach((b) => { b.disabled = locked; });
       argsBox.disabled = locked;
     },
     retire(why) {
       if (done) return;
       done = true;
-      exec.disabled = true;
-      dismiss.disabled = true;
+      buttons.forEach((b) => { b.disabled = true; });
       argsBox.disabled = true;
       card.classList.add('retired');
       note.textContent = why;
       if (state.liveCard === api) state.liveCard = null;
     },
   };
+
+  // Reads and validates the textarea. Returns the args object, or null with a note shown.
+  function readArgs() {
+    if (!takesArgs) return {};
+    let a;
+    try {
+      a = JSON.parse(argsBox.value || '{}');
+      if (!a || typeof a !== 'object' || Array.isArray(a)) throw new Error('not an object');
+    } catch {
+      note.textContent = 'The arguments need to be a JSON object.';
+      return null;
+    }
+    const missing = H.missingRequired(tool, a);
+    if (missing.length) {
+      note.textContent = 'Missing: ' + missing.join(', ');
+      return null;
+    }
+    note.textContent = '';
+    return a;
+  }
+
+  // Runs the on-device check on a draft and renders it. Returns the new status.
+  async function recheck(a) {
+    setBusy(true);
+    const json = JSON.stringify(a);
+    try {
+      const r = await H.critique(tool, ctx.userText, a, prov);
+      traceCheck(tool, r);
+      render(r, null, json);
+    } catch (err) {
+      state.trace.push('CHECK ERROR: ' + (err.message || err));
+      render(null, err, null);
+    } finally {
+      setBusy(false);
+    }
+    return status;
+  }
+
+  const stale = () => state.navGen !== gen;
 
   dismiss.addEventListener('click', () => {
     if (state.busy) return;
@@ -947,30 +1181,56 @@ function appendPickCard(tool, args, pick, fill, gen) {
   exec.addEventListener('click', async () => {
     // The lock: ignore a click while anything runs, and never run the same card twice.
     if (state.busy || done) return;
-    if (state.navGen !== gen) {
-      api.retire('the page changed, so this pick no longer applies');
-      return;
+    if (stale()) return api.retire('the page changed, so this pick no longer applies');
+    const a = readArgs();
+    if (!a) return;
+    // "Check again" after a failed check only checks; Execute then sends.
+    if (status === 'error') return void recheck(a);
+    if (takesArgs && JSON.stringify(a) !== checkedJson) {
+      const s = await recheck(a);
+      if (s !== 'clean' || done) return;
+      if (stale()) return api.retire('the page changed, so this pick no longer applies');
     }
-    let callArgs = {};
-    if (takesArgs) {
-      try {
-        callArgs = JSON.parse(argsBox.value || '{}');
-        if (!callArgs || typeof callArgs !== 'object' || Array.isArray(callArgs)) throw new Error('not an object');
-      } catch {
-        note.textContent = 'The arguments need to be a JSON object.';
-        return;
-      }
-      const missing = H.missingRequired(tool, callArgs);
-      if (missing.length) {
-        note.textContent = 'Missing: ' + missing.join(', ');
-        return;
-      }
+    send(a, 'EXECUTE', 'executed');
+  });
+
+  cont.addEventListener('click', async () => {
+    if (state.busy || done || status !== 'flagged') return;
+    if (stale()) return api.retire('the page changed, so this pick no longer applies');
+    const a = readArgs();
+    if (!a) return;
+    const dropped = flagged.slice();
+    for (const k of dropped) delete a[k];
+    setArgs(a);
+    state.trace.push('CONTINUE WITHOUT ' + dropped.join(', '));
+    const s = await recheck(a);
+    if (s !== 'clean' || done) return;
+    if (stale()) return api.retire('the page changed, so this pick no longer applies');
+    send(a, 'EXECUTE CORRECTED', 'sent without ' + dropped.join(', ') + ', after a recheck');
+  });
+
+  keep.addEventListener('click', async () => {
+    if (state.busy || done || status === 'clean') return;
+    if (stale()) return api.retire('the page changed, so this pick no longer applies');
+    const a = readArgs();
+    if (!a) return;
+    if (status === 'error') return send(a, 'EXECUTE UNCHECKED', 'sent without the check, your call');
+    // An edited draft gets checked again first; an unchanged one is your override.
+    if (JSON.stringify(a) !== checkedJson) {
+      const s = await recheck(a);
+      if (s !== 'clean' || done) return;
+      if (stale()) return api.retire('the page changed, so this pick no longer applies');
+      return send(a, 'EXECUTE', 'executed');
     }
-    api.retire('executed');
+    send(a, 'EXECUTE OVERRIDE', 'sent with ' + fieldList(flagged) + ', your call');
+  });
+
+  async function send(callArgs, label, why) {
+    api.retire(why);
     card.classList.remove('retired');
     card.classList.add('ran');
     setBusy(true);
-    state.trace.push('EXECUTE ' + tool.name + ' args=' + JSON.stringify(callArgs));
+    state.trace.push(label + ' ' + tool.name + ' args=' + JSON.stringify(callArgs));
     let resultText;
     let isErr = false;
     try {
@@ -989,7 +1249,7 @@ function appendPickCard(tool, args, pick, fill, gen) {
     }
     state.trace.push('RESULT ' + tool.name + ' ' + (isErr ? 'ERROR' : 'ok') + ': ' + resultText);
     appendToolResult(resultText, isErr);
-  });
+  }
 
   return api;
 }

@@ -385,3 +385,27 @@ body {
 .pick-actions { display: flex; gap: 8px; margin-top: 6px; }
 .msg.privacy .bubble { border: 1px solid var(--ok); color: var(--ok); background: transparent; white-space: pre-wrap; }
 .msg.agent .bubble, .msg.error .bubble { white-space: pre-wrap; }
+
+/* ── Did I ask? ── */
+.ghost.compare { width: auto; padding: 0 9px; font-size: 11px; }
+.pick-from { color: var(--text-faint); font-size: 10.5px; margin: 4px 0 0; }
+.pick-from b { color: var(--text-dim); font-weight: 500; }
+.critic {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.critic .critic-title { font-weight: 600; margin-bottom: 2px; }
+.critic .critic-why { color: var(--text-dim); font-size: 11.5px; }
+.critic.clean { border-color: var(--ok); }
+.critic.clean .critic-title { color: var(--ok); }
+.critic.flagged { border-color: #e7b65f; }
+.critic.flagged .critic-title { color: #e7b65f; }
+.critic.error { border-color: var(--danger); }
+.critic.error .critic-title { color: var(--danger); }
+.pick-actions { flex-wrap: wrap; }
+.tool.public { border-color: var(--border); }
+.tool.public .public-text { white-space: pre-wrap; font-size: 12px; margin-top: 4px; }

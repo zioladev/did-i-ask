@@ -46,6 +46,9 @@
           <button id="hybrid-save" type="button">Save</button>
           <button id="hybrid-clear" type="button" class="ghost">Clear</button>
         </div>
+        <label for="home-address">Saved home address (optional, for the Did I ask? demo)</label>
+        <input id="home-address" type="text" spellcheck="false" placeholder="e.g. 12 Example St, Detroit" />
+        <p class="hybrid-hint">Refraktor fills this into any tool field named address, the way an eager agent would. The on-device Did I ask? check then decides whether it should go.</p>
         <div class="hybrid-row">
           <span class="hybrid-device">Gemini Nano: <b id="device-state">checking…</b></span>
           <button id="device-download" type="button" class="ghost">Download model</button>
@@ -84,6 +87,7 @@
         placeholder="Gemini API key (stored locally)"
         spellcheck="false"
       />
+      <button id="compare" class="ghost compare" type="button" title="Compare this page's checkout options. Reads only the page's own published tool text, so it may run in the cloud." hidden>Compare options</button>
       <button id="autoscan" class="ghost" title="Automatic scanning: off — click to scan every site automatically" aria-label="Toggle automatic scanning">◎</button>
       <button id="copy" class="ghost" title="Copy transcript (tool calls, args, results)" aria-label="Copy transcript">⧉</button>
       <button id="refresh" class="ghost" title="Re-scan this page for tools" aria-label="Refresh tools">↻</button>

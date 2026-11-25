@@ -9,13 +9,16 @@
 // Without Gemini Nano the call is refused (DeviceUnavailable below), never rerouted.
 //   1. pickTool:  the page's tool names become an enum, so the answer can only be one of them.
 //   2. fillArgs:  the chosen tool's inputSchema becomes the response constraint.
-//   3. deviceCheck: one tiny prompt, for the Night-1 gate test.
-// PREFER_ON_DEVICE is kept for public, fixed prompts only (none wired up yet).
+//   3. critique:  "Did I ask?" Checks the draft's optional fields against the request
+//                 before anything is sent. Also ONLY_ON_DEVICE: it reads the user's words.
+//   4. deviceCheck: one tiny prompt, for the Night-1 gate test.
+// PREFER_ON_DEVICE is used for one public, fixed prompt only: compareOptions(), which reads
+// nothing but the text the page itself publishes, so it may fall back to the cloud.
 // Nothing here executes a tool. The panel shows the pick and a human presses Execute.
 
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, CustomProvider } from 'firebase/app-check';
-import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema } from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from 'firebase/ai';
 
 // The SDK's default cloud model for hybrid mode in firebase 13.x. Named explicitly because
 // passing inCloudParams requires a model.
@@ -292,6 +295,109 @@ export function deviceCheck() {
   });
 }
 
-// Kept so a later public, fixed prompt (the checkout-options comparison) can use the cloud
-// fallback. Exported only to make the split explicit; nothing calls it yet.
-export const CLOUD_ENUM = (values) => ({ responseMimeType: 'text/x.enum', responseSchema: Schema.enumString({ enum: values }) });
+// ── step 3: the critic ("Did I ask?") ───────────────────────────────────────
+// Required fields are needed by definition, so only the optional fields that are present in
+// the draft get checked. Those are where an eager agent over-shares (an autofilled address
+// on a pickup order).
+export function fieldsToCheck(tool, args) {
+  const props = (tool && tool.inputSchema && tool.inputSchema.properties) || {};
+  const req = (tool && tool.inputSchema && Array.isArray(tool.inputSchema.required)) ? tool.inputSchema.required : [];
+  return Object.keys(args || {}).filter((k) => {
+    if (req.includes(k)) return false;
+    const v = args[k];
+    if (v === undefined || v === null || v === '') return false;
+    return k in props || Object.keys(props).length === 0;
+  });
+}
+
+function shown(v) {
+  const t = typeof v === 'string' ? v : JSON.stringify(v);
+  return JSON.stringify(t.length > 200 ? t.slice(0, 200) + '…' : t);
+}
+
+function criticPrompt(tool, userText, args, keys, provenance, reasonKey) {
+  const props = (tool.inputSchema && tool.inputSchema.properties) || {};
+  const decided = Object.keys(args).filter((k) => !keys.includes(k)).map((k) => `${k}=${shown(args[k])}`).join(', ');
+  const checks = keys.map((k) => {
+    const from = provenance && provenance[k] ? `came from the user's ${provenance[k]}, not from what they said` : 'filled in by the agent from the request';
+    const what = (props[k] && props[k].description) ? ` The site says this field is: ${props[k].description}` : '';
+    return `- ${k} = ${shown(args[k])} (${from}).${what}`;
+  }).join('\n');
+  return (
+    `You check an AI agent's draft before it is sent to a website. Only what the user's request calls for should be sent.\n` +
+    `The user asked: ${JSON.stringify(userText)}\n` +
+    `The agent is about to call: ${tool.name}: ${(tool.description || '').replace(/\s+/g, ' ').trim()}\n` +
+    (decided ? `Already decided: ${decided}\n` : '') +
+    `Fields to check:\n${checks}\n\n` +
+    `For each field to check, answer "needed" if the user asked for it, or if the request can't be done correctly without it. ` +
+    `Otherwise answer "not_needed". Give a one-sentence reason in "${reasonKey}".`
+  );
+}
+
+// Returns { checked:[keys], verdicts:{key:'needed'|'not_needed'}, flagged:[keys], reason, raw,
+// source, ms }. Throws if Nano is missing (DeviceUnavailable) or the answer can't be read
+// (code 'critic-unreadable'), so the panel can fail closed.
+export function critique(tool, userText, args, provenance) {
+  return exclusive(async () => {
+    const keys = fieldsToCheck(tool, args);
+    if (keys.length === 0) return { checked: [], verdicts: {}, flagged: [], reason: '', raw: '', source: null, ms: 0 };
+    await requireDevice();
+    const reasonKey = keys.includes('reason') ? '_reason' : 'reason';
+    const properties = { [reasonKey]: { type: 'string', maxLength: 240 } };
+    for (const k of keys) properties[k] = { type: 'string', enum: ['needed', 'not_needed'] };
+    const constraint = { type: 'object', properties, required: [reasonKey, ...keys], additionalProperties: false };
+    const model = modelFor(PRIVATE, 'critic:' + JSON.stringify(constraint), constraint);
+    const t0 = performance.now();
+    const result = await model.generateContent(criticPrompt(tool, userText, args, keys, provenance, reasonKey));
+    const ms = Math.round(performance.now() - t0);
+    const raw = result.response.text();
+    let v = null;
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      /* handled below */
+    }
+    const verdicts = {};
+    for (const k of keys) {
+      const x = v && typeof v === 'object' ? v[k] : undefined;
+      if (x === 'needed' || x === 'not_needed') verdicts[k] = x;
+    }
+    if (Object.keys(verdicts).length !== keys.length) {
+      const err = new Error('The check gave an answer it couldn’t read: ' + JSON.stringify(raw).slice(0, 200));
+      err.code = 'critic-unreadable';
+      throw err;
+    }
+    return {
+      checked: keys,
+      verdicts,
+      flagged: keys.filter((k) => verdicts[k] === 'not_needed'),
+      reason: (v && typeof v[reasonKey] === 'string') ? v[reasonKey] : '',
+      raw,
+      source: result.response.inferenceSource,
+      ms,
+    };
+  });
+}
+
+// ── public: compare the page's checkout options ─────────────────────────────
+// The prompt is built only from the tool text the page publishes to every visitor, never
+// from the user's words or profile, so PREFER_ON_DEVICE (cloud fallback allowed) fits.
+// inferenceSource says honestly where it ran.
+export function compareOptions(tools, host) {
+  return exclusive(async () => {
+    if (!tools || tools.length === 0) throw new Error('This page has no tools to read options from.');
+    const list = tools.map((t) => `- ${t.name}: ${(t.description || '').replace(/\s+/g, ' ').trim()}`).join('\n');
+    const model = modelFor(PUBLIC, 'compare', null, {});
+    const t0 = performance.now();
+    const result = await model.generateContent(
+      `Here is what the web page${host ? ` ${host}` : ''} publishes about its tools:\n${list}\n\n` +
+      `In two short lines, compare the checkout options it describes (for example pickup and delivery): ` +
+      `what each costs and how long it takes. Use only what the page says. If it lists no options, say so in one line.`,
+    );
+    return {
+      text: result.response.text().trim(),
+      source: result.response.inferenceSource,
+      ms: Math.round(performance.now() - t0),
+    };
+  });
+}

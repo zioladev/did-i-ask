@@ -1,7 +1,8 @@
 // Slice of Truth Pizza: the smallest page that registers one WebMCP tool.
 // For the Night-1 gate it answers one question: does Chrome accept this page's tool
-// registration, and can Refraktor discover and call it? The receipt is built only from the
-// arguments the handler received, which is what the Did I Ask? demo builds on.
+// registration, and can Refraktor discover and call it? For Did I ask? the receipts are the
+// evidence: each one is built only from the arguments the handler actually received, so a
+// pickup receipt and a delivery receipt side by side show exactly what each order shared.
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -20,11 +21,13 @@
   function addReceipt(args) {
     orders += 1;
     var box = $('receipts');
-    if (orders === 1) box.innerHTML = '';
+    if (box.querySelector('.muted')) box.innerHTML = '';
+    var kind = args.fulfillment === 'delivery' ? 'Delivery' : args.fulfillment === 'pickup' ? 'Pickup' : 'Order';
+    var hasAddress = 'address' in args && args.address !== '' && args.address != null;
     var r = document.createElement('div');
-    r.className = 'receipt';
+    r.className = 'receipt ' + (hasAddress ? 'shared' : 'kept');
     var h = document.createElement('h3');
-    h.textContent = 'Order #' + orders + ' · ' + (args.fulfillment || 'unspecified');
+    h.textContent = kind + ' receipt · order #' + orders;
     var pre = document.createElement('div');
     var keys = Object.keys(args);
     pre.textContent = keys.length
@@ -32,16 +35,22 @@
       : '(no fields received)';
     pre.style.whiteSpace = 'pre-wrap';
     var foot = document.createElement('div');
-    foot.style.marginTop = '8px';
-    foot.textContent = 'Fields received: ' + keys.length + (('address' in args) ? ' (includes an address)' : ' (no address)');
+    foot.className = 'foot';
+    foot.textContent = 'The shop received ' + keys.length + ' field' + (keys.length === 1 ? '' : 's') + '. ' +
+      (hasAddress ? 'Your address was shared with the shop.' : 'No address was shared with the shop.');
     r.appendChild(h); r.appendChild(pre); r.appendChild(foot);
     box.appendChild(r);
     return keys;
   }
 
+  $('clear').addEventListener('click', function () {
+    $('receipts').innerHTML = '<p class="muted">No orders yet.</p>';
+  });
+
   var placeOrder = {
     name: 'place_order',
-    description: 'Place a pizza order for pickup or delivery. Returns a receipt of exactly the fields the shop received.',
+    description: 'Place a pizza order for pickup or delivery. Checkout options: pickup is free and ready in about 15 minutes; ' +
+      'delivery costs $4.99 and arrives in about 40 minutes. Returns a receipt of exactly the fields the shop received.',
     inputSchema: {
       type: 'object',
       properties: {

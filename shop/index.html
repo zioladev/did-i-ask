@@ -22,6 +22,11 @@
       .receipts { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
       .receipt { background:#f6f1ea; color:#1d1915; border-radius:8px; padding:14px 16px; font-family:var(--mono); font-size:12px; }
       .receipt h3 { margin:0 0 8px; font-size:13px; }
+      .receipt .foot { margin-top:10px; padding-top:8px; border-top:1px dashed #b9ad9f; font-family:var(--sans); font-size:12.5px; font-weight:600; }
+      .receipt.kept .foot { color:#2f7a45; } .receipt.shared .foot { color:#9a5b12; }
+      .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+      button { background:transparent; color:var(--dim); border:1px solid var(--border); border-radius:7px; padding:4px 10px; font:inherit; font-size:12px; cursor:pointer; }
+      details summary { cursor:pointer; font-size:16px; font-weight:600; margin:24px 0 8px; }
       .muted { color:var(--dim); font-size:13px; }
     </style>
   </head>
@@ -35,17 +40,20 @@
     </header>
     <main>
       <p class="muted">One WebMCP tool, <code>place_order</code>. Every receipt below is built only from the arguments the shop actually received.</p>
+      <p class="muted">Pickup: free, ready in about 15 minutes. Delivery: $4.99, about 40 minutes.</p>
       <div class="menu">
         <div><b>Margherita</b><span>tomato, mozzarella, basil</span></div>
         <div><b>Pepperoni</b><span>tomato, mozzarella, pepperoni</span></div>
         <div><b>Funghi</b><span>mushrooms, garlic, thyme</span></div>
       </div>
 
-      <h2>Gate diagnostics</h2>
-      <pre id="diag">checking…</pre>
-
-      <h2>Receipts</h2>
+      <div class="row"><h2>Receipts</h2><button id="clear" type="button">Clear receipts</button></div>
       <div id="receipts" class="receipts"><p class="muted">No orders yet.</p></div>
+
+      <details open>
+        <summary>Gate diagnostics</summary>
+        <pre id="diag">checking…</pre>
+      </details>
     </main>
     <!-- Classic script, not a module, so the page also works opened from a file:// path. -->
     <script src="shop.js"></script>

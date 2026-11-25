@@ -63,12 +63,33 @@ asks Gemini Nano, through [Firebase AI Logic](https://firebase.google.com/docs/a
 **Your words stay on this machine.** Every call that carries your request is a private
 model with no cloud config. In firebase 13.4.0, `ONLY_ON_DEVICE` never calls the cloud, and
 the App Check token is only fetched inside a cloud call. On a machine without Nano the panel
-says so and sends nothing; it never reroutes. `PREFER_ON_DEVICE` is reserved for fixed,
-public prompts.
+says so and sends nothing; it never reroutes. `PREFER_ON_DEVICE` is used only for the fixed,
+public options comparison below.
 
 The panel then shows a card: the tool, a badge for each step with the SDK's own
 `response.inferenceSource` and the time it took, and the arguments, which you can edit.
 **Nothing runs until you press Execute.** One tool per request, no chaining.
+
+**Did I ask?** Before the card appears, a third private Nano call checks the draft. Required
+fields are needed by definition, so it looks at the optional fields that are present, with
+the field descriptions the page publishes and where each value came from, and answers
+`needed` or `not_needed` for each (structured output, so the answer can only be one of the
+two). Any `not_needed` field pauses the card:
+
+- **Continue without my address** (or without whatever was flagged) drops those fields,
+  rechecks the corrected draft on device, and sends it once.
+- **Keep it and send** is your override. An edited draft is rechecked first.
+- If the check can't finish, nothing is sent. **Check again** retries; **Send unchecked** is
+  the override.
+
+To give it something to catch, the panel acts like an eager agent: a **saved home address**
+(On-device setup) is filled into any empty tool field whose name contains `address`. The
+card says which fields were autofilled.
+
+**Compare options** (footer) is the one public prompt. It's built only from the tool text
+the page publishes to every visitor, never from your words or your address, so it runs
+`PREFER_ON_DEVICE`: on device where Nano is ready, otherwise in the cloud, and the badge says
+which.
 
 **Run lock.** From the moment a pick, an Execute, a model download or the gate check starts
 until it settles, every control that could start another run is disabled, Enter is ignored,
@@ -87,7 +108,8 @@ needed (`cd hybrid && npm ci && npm run build` regenerates it).
 The **Gemini key** mode is the original autonomous loop, unchanged.
 
 `shop/` is **Slice of Truth Pizza**, the demo page: one WebMCP tool, `place_order`, whose
-receipt lists exactly the fields the shop received. Its "Gate diagnostics" box shows which
+receipt lists exactly the fields the shop received and says whether an address was shared.
+A pickup receipt and a delivery receipt side by side show the difference. Its "Gate diagnostics" box shows which
 WebMCP surfaces the page sees, whether registration worked, and what a consumer reads back.
 It's a classic script, so it also works opened from a `file://` path.
 
