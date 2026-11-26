@@ -133,6 +133,9 @@ async function syncActiveTab() {
     // Moved to a different page — its tools and context no longer apply, so drop
     // the model's memory to avoid it referencing tools that aren't here anymore.
     state.conversation = [];
+    // Bump the generation too, so a pick or agent turn still in flight from the old tab
+    // can't surface (or run) here: executeToolOnPage always targets the current tab.
+    state.navGen += 1;
     if (state.liveCard) state.liveCard.retire('you moved to another tab, so this pick no longer applies');
   }
   state.tabId = tab.id;
@@ -557,7 +560,7 @@ async function runAgentLoop(userMessage) {
 // side-effecting WebMCP tools (submit, navigate, etc.), distinct from a real error.
 const NAVIGATION = Symbol('navigation');
 const PAGE_CHANGED =
-  'The page navigated, so I stopped here — its tools may have changed. ' +
+  'The page navigated or you switched tabs, so I stopped here — its tools may have changed. ' +
   'Re-scan if needed, then ask again to continue.';
 
 // Execute one tool on the page, round-tripping through the SW + content bridge. This is the sole
@@ -806,6 +809,7 @@ async function onHybridSend(text) {
 
   const tools = state.tools.slice();
   const startGen = state.navGen;
+  const startTab = state.tabId;
   setBusy(true);
   const thinking = appendThinking('choosing a tool');
   try {
@@ -839,11 +843,11 @@ async function onHybridSend(text) {
       }
     }
     thinking.remove();
-    if (state.navGen !== startGen) {
+    if (state.navGen !== startGen || state.tabId !== startTab) {
       appendError(PAGE_CHANGED);
       return;
     }
-    state.liveCard = appendPickCard(tool, args, pick, fill, startGen, { userText: text, provenance, check, checkErr });
+    state.liveCard = appendPickCard(tool, args, pick, fill, startGen, { userText: text, provenance, check, checkErr, tabId: startTab });
   } catch (err) {
     thinking.remove();
     const msg = err.message || String(err);
@@ -1170,7 +1174,8 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     return status;
   }
 
-  const stale = () => state.navGen !== gen;
+  // The card belongs to one page on one tab. Either changing makes it unrunnable.
+  const stale = () => state.navGen !== gen || state.tabId !== ctx.tabId;
 
   dismiss.addEventListener('click', () => {
     if (state.busy) return;
