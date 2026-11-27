@@ -90,6 +90,7 @@ const state = {
 init();
 
 async function init() {
+  followNewest();
   const stored = await chrome.storage.local.get(['geminiApiKey', 'geminiModel', 'refraktorMode', 'hybridConfig', 'hybridDebugToken', 'homeAddress']);
   if (stored.homeAddress) {
     state.homeAddress = stored.homeAddress;
@@ -617,6 +618,25 @@ function hideEmpty() {
 }
 function scroll() {
   els.messages.scrollTop = els.messages.scrollHeight;
+  stickToBottom = true;
+}
+
+// Follow the newest card while it grows (live timers, the verdict landing, a longer draft),
+// unless they've scrolled up to read something, in which case leave them there.
+var stickToBottom = true; // var, not let: init() runs before this line is reached
+function followNewest() {
+  const m = els.messages;
+  m.addEventListener('scroll', () => {
+    stickToBottom = m.scrollHeight - m.scrollTop - m.clientHeight < 48;
+  }, { passive: true });
+  const follow = () => { if (stickToBottom) m.scrollTop = m.scrollHeight; };
+  new MutationObserver(follow).observe(m, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  // A textarea dragged taller, or the panel resized, changes height without a DOM mutation.
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(follow);
+    ro.observe(m);
+    new MutationObserver(() => { for (const el of m.children) ro.observe(el); }).observe(m, { childList: true });
+  }
 }
 
 function appendMessage(who, text) {
