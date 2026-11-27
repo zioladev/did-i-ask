@@ -4,57 +4,365 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Slice of Truth Pizza</title>
+    <!-- Fonts are a nicety: offline or blocked, the fallbacks below keep the same layout. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
     <style>
-      :root { --bg:#14110f; --panel:#1f1a17; --border:#3a302a; --text:#f3ece6; --dim:#b3a79c; --ok:#7cc48f; --warn:#e7b65f; --accent:#e46a4b;
-              --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Menlo, Consolas, monospace; }
+      :root {
+        --paper: #fbf3e6;
+        --paper-2: #f4e7d2;
+        --ink: #2b1d16;
+        --ink-dim: #6e5a4c;
+        --tomato: #c8402a;
+        --tomato-dark: #9e2f1e;
+        --basil: #3c7a48;
+        --crust: #d9a35b;
+        --line: #e3d2b8;
+        --ok: #2f7a45;
+        --warn: #a25e10;
+        --display: "Fraunces", Georgia, "Times New Roman", serif;
+        --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+      }
       * { box-sizing: border-box; }
-      body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); }
-      header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--border); }
-      .brand { font-weight:700; letter-spacing:.02em; }
-      .pill { font-family:var(--mono); font-size:11px; padding:3px 9px; border-radius:999px; border:1px solid var(--border); color:var(--dim); }
-      .pill.ok { color:var(--ok); border-color:var(--ok); } .pill.warn { color:var(--warn); border-color:var(--warn); }
-      main { max-width:900px; margin:0 auto; padding:24px 20px 48px; }
-      .menu { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); margin:16px 0 28px; }
-      .menu div { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
-      .menu b { display:block; } .menu span { color:var(--dim); font-size:13px; }
-      h2 { font-size:16px; margin:24px 0 8px; }
-      pre { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; font-family:var(--mono); font-size:12px; white-space:pre-wrap; margin:0; }
-      .receipts { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
-      .receipt { background:#f6f1ea; color:#1d1915; border-radius:8px; padding:14px 16px; font-family:var(--mono); font-size:12px; }
-      .receipt h3 { margin:0 0 8px; font-size:13px; }
-      .receipt .foot { margin-top:10px; padding-top:8px; border-top:1px dashed #b9ad9f; font-family:var(--sans); font-size:12.5px; font-weight:600; }
-      .receipt.kept .foot { color:#2f7a45; } .receipt.shared .foot { color:#9a5b12; }
-      .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-      button { background:transparent; color:var(--dim); border:1px solid var(--border); border-radius:7px; padding:4px 10px; font:inherit; font-size:12px; cursor:pointer; }
-      details summary { cursor:pointer; font-size:16px; font-weight:600; margin:24px 0 8px; }
-      .muted { color:var(--dim); font-size:13px; }
+      html, body { margin: 0; }
+      body {
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        font-size: 15px;
+        line-height: 1.45;
+      }
+
+      /* ── Awning and header ── */
+      .awning {
+        height: 14px;
+        background: repeating-linear-gradient(90deg, var(--tomato) 0 28px, #fff7ec 28px 56px);
+        box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.08);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        padding: 18px 28px 14px;
+        border-bottom: 2px solid var(--line);
+      }
+      .brand { display: flex; align-items: center; gap: 12px; }
+      .brand svg { flex: none; }
+      .brand-name {
+        font-family: var(--display);
+        font-weight: 800;
+        font-size: 28px;
+        letter-spacing: -0.01em;
+        color: var(--tomato);
+        line-height: 1;
+      }
+      .brand-tag { font-size: 13px; color: var(--ink-dim); margin-top: 4px; }
+      .agent-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-dim); }
+      .pill {
+        font-family: var(--mono);
+        font-size: 11px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: #fffaf2;
+        color: var(--ink-dim);
+        white-space: nowrap;
+      }
+      .pill.ok { color: var(--ok); border-color: #9cc9a8; background: #eef7ef; }
+      .pill.warn { color: var(--warn); border-color: #e2b878; background: #fdf3e2; }
+
+      main { max-width: 980px; margin: 0 auto; padding: 22px 28px 56px; }
+
+      .intro {
+        display: flex;
+        gap: 18px;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+      .intro h1 {
+        font-family: var(--display);
+        font-weight: 600;
+        font-size: 26px;
+        line-height: 1.15;
+        margin: 0 0 6px;
+        max-width: 22ch;
+      }
+      .intro p { margin: 0; color: var(--ink-dim); max-width: 46ch; }
+      .intro code { font-family: var(--mono); font-size: 13px; background: var(--paper-2); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
+
+      .checkout { display: flex; gap: 10px; flex-wrap: wrap; }
+      .option {
+        min-width: 150px;
+        padding: 10px 14px;
+        border: 1.5px dashed var(--crust);
+        border-radius: 12px;
+        background: #fff9ef;
+      }
+      .option b { display: block; font-size: 14px; }
+      .option .price { font-family: var(--display); font-weight: 800; font-size: 20px; color: var(--tomato); }
+      .option span { display: block; font-size: 12.5px; color: var(--ink-dim); }
+
+      h2 {
+        font-family: var(--display);
+        font-weight: 600;
+        font-size: 21px;
+        margin: 0;
+      }
+
+      /* ── Menu ── */
+      .menu {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        margin: 12px 0 30px;
+      }
+      .pie {
+        position: relative;
+        background: #fffaf3;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px 14px 14px;
+        box-shadow: 0 1px 0 rgba(43, 29, 22, 0.04), 0 8px 20px -14px rgba(43, 29, 22, 0.35);
+      }
+      .pie { display: grid; grid-template-columns: 70px 1fr; column-gap: 12px; align-items: center; }
+      .pie svg { grid-row: span 3; display: block; width: 70px; height: 70px; }
+      .pie .name { font-family: var(--display); font-weight: 800; font-size: 19px; }
+      .pie .what { color: var(--ink-dim); font-size: 13.5px; }
+      .pie .note { margin-top: 4px; font-size: 12px; color: var(--basil); font-weight: 500; }
+      .pie .num {
+        position: absolute;
+        top: 10px;
+        right: 12px;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--ink-dim);
+      }
+
+      /* ── Receipts ── */
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+      .row .sub { color: var(--ink-dim); font-size: 13px; margin-top: 2px; }
+      button {
+        background: #fffaf2;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 6px 14px;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover { border-color: var(--tomato); color: var(--tomato); }
+
+      .receipts {
+        display: grid;
+        gap: 22px;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        align-items: start;
+        margin-top: 14px;
+      }
+      .receipts > .muted { grid-column: 1 / -1; }
+      .muted { color: var(--ink-dim); font-size: 14px; }
+      .empty {
+        border: 1.5px dashed var(--line);
+        border-radius: 12px;
+        padding: 18px;
+        text-align: center;
+        margin: 0;
+      }
+
+      .receipt {
+        position: relative;
+        background: #fffefb;
+        color: #231a14;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        padding: 20px 18px 22px;
+        /* Torn paper top and bottom. */
+        -webkit-mask:
+          conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px 51% repeat-x,
+          conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 12px 51% repeat-x;
+                mask:
+          conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px 51% repeat-x,
+          conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 12px 51% repeat-x;
+      }
+      .receipt-wrap { filter: drop-shadow(0 8px 12px rgba(43, 29, 22, 0.2)); animation: print 420ms ease-out; }
+      .receipt .r-shop { text-align: center; font-weight: 600; letter-spacing: 0.18em; font-size: 13px; }
+      .receipt .r-sub { text-align: center; color: #75655a; font-size: 11.5px; margin-top: 2px; }
+      .receipt .r-kind {
+        text-align: center;
+        margin: 10px 0 2px;
+        font-family: var(--display);
+        font-weight: 800;
+        font-size: 22px;
+        letter-spacing: 0.02em;
+        font-style: normal;
+      }
+      .receipt .r-rule { border-top: 1.5px dashed #c9b9a6; margin: 10px 0; }
+      .receipt .r-label { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #75655a; margin-bottom: 6px; }
+      .receipt .r-field { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+      .receipt .r-field .k { color: #75655a; }
+      .receipt .r-field .v { text-align: right; word-break: break-word; }
+      .receipt .r-none { color: #75655a; font-style: italic; }
+      .receipt .foot { font-family: var(--sans); font-size: 13px; font-weight: 700; line-height: 1.35; }
+      .receipt.kept .foot { color: var(--ok); }
+      .receipt.shared .foot { color: var(--warn); }
+      .receipt .stamp {
+        display: inline-block;
+        margin-top: 12px;
+        padding: 4px 10px;
+        border: 2.5px solid currentColor;
+        border-radius: 6px;
+        font-family: var(--sans);
+        font-weight: 700;
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        transform: rotate(-4deg);
+        opacity: 0.9;
+      }
+      .receipt.kept .stamp { color: var(--ok); }
+      .receipt.shared .stamp { color: var(--warn); }
+      @keyframes print { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+      /* ── Gate diagnostics: a small drawer for the curious ── */
+      details.diag { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 10px; }
+      details.diag summary { cursor: pointer; font-size: 13px; color: var(--ink-dim); font-weight: 500; }
+      details.diag pre {
+        margin: 10px 0 0;
+        background: #2b1d16;
+        color: #f3e6d4;
+        border-radius: 10px;
+        padding: 12px 14px;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      footer { text-align: center; color: var(--ink-dim); font-size: 12px; padding: 0 0 28px; }
+
+      @media (max-width: 720px) {
+        header, main { padding-left: 18px; padding-right: 18px; }
+        .brand-name { font-size: 24px; }
+        .intro h1 { font-size: 22px; }
+      }
     </style>
   </head>
   <body>
+    <div class="awning" aria-hidden="true"></div>
     <header>
-      <div class="brand">Slice of Truth Pizza</div>
-      <div>
+      <div class="brand">
+        <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+          <path d="M22 41 L4 9 Q22 -1 40 9 Z" fill="#f6d488" stroke="#d9a35b" stroke-width="3" stroke-linejoin="round" />
+          <path d="M5.5 11.5 Q22 2.5 38.5 11.5" fill="none" stroke="#c98b3e" stroke-width="5" stroke-linecap="round" />
+          <circle cx="17" cy="18" r="3.4" fill="#c8402a" />
+          <circle cx="27" cy="20" r="3.4" fill="#c8402a" />
+          <circle cx="22" cy="29" r="3" fill="#c8402a" />
+          <path d="M14 24 q3 -2 4 1" fill="none" stroke="#3c7a48" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <div>
+          <div class="brand-name">Slice of Truth</div>
+          <div class="brand-tag">Wood-fired pizza · Honest receipts</div>
+        </div>
+      </div>
+      <div class="agent-strip">
+        <span>For AI agents:</span>
         <span id="ctx" class="pill">page: …</span>
         <span id="webmcp" class="pill">WebMCP: …</span>
       </div>
     </header>
+
     <main>
-      <p class="muted">One WebMCP tool, <code>place_order</code>. Every receipt below is built only from the arguments the shop actually received.</p>
-      <p class="muted">Pickup: free, ready in about 15 minutes. Delivery: $4.99, about 40 minutes.</p>
+      <section class="intro">
+        <div>
+          <h1>Order by asking. Your agent does the rest.</h1>
+          <p>This page offers agents one tool, <code>place_order</code>. Every receipt below is printed only from the fields the shop actually received.</p>
+        </div>
+        <div class="checkout" aria-label="Checkout options">
+          <div class="option"><b>Pickup</b><div class="price">Free</div><span>ready in about 15 minutes</span></div>
+          <div class="option"><b>Delivery</b><div class="price">$4.99</div><span>arrives in about 40 minutes</span></div>
+        </div>
+      </section>
+
+      <h2>Tonight's pies</h2>
       <div class="menu">
-        <div><b>Margherita</b><span>tomato, mozzarella, basil</span></div>
-        <div><b>Pepperoni</b><span>tomato, mozzarella, pepperoni</span></div>
-        <div><b>Funghi</b><span>mushrooms, garlic, thyme</span></div>
+        <div class="pie">
+          <span class="num">No. 1</span>
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="47" fill="#d9a35b" />
+            <circle cx="50" cy="50" r="40" fill="#c8402a" />
+            <circle cx="50" cy="50" r="37" fill="#e9533a" opacity=".35" />
+            <ellipse cx="36" cy="38" rx="9" ry="7" fill="#fbf6ea" />
+            <ellipse cx="62" cy="34" rx="8" ry="7" fill="#fbf6ea" />
+            <ellipse cx="56" cy="62" rx="10" ry="8" fill="#fbf6ea" />
+            <ellipse cx="32" cy="62" rx="7" ry="6" fill="#fbf6ea" />
+            <path d="M44 50 q6 -9 12 0 q-6 6 -12 0z" fill="#3c7a48" />
+            <path d="M66 48 q5 -7 10 0 q-5 5 -10 0z" fill="#3c7a48" />
+            <path d="M26 46 q4 -6 8 0 q-4 4 -8 0z" fill="#4f9a5c" />
+            <path d="M40 72 q4 -6 8 0 q-4 4 -8 0z" fill="#4f9a5c" />
+          </svg>
+          <div class="name">Margherita</div>
+          <div class="what">tomato, mozzarella, basil</div>
+          <div class="note">The classic. Nothing extra.</div>
+        </div>
+        <div class="pie">
+          <span class="num">No. 2</span>
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="47" fill="#d9a35b" />
+            <circle cx="50" cy="50" r="40" fill="#f2c66d" />
+            <circle cx="50" cy="50" r="40" fill="#c8402a" opacity=".18" />
+            <circle cx="35" cy="34" r="7.5" fill="#b7321f" /><circle cx="35" cy="34" r="5" fill="#d0452d" />
+            <circle cx="62" cy="31" r="7.5" fill="#b7321f" /><circle cx="62" cy="31" r="5" fill="#d0452d" />
+            <circle cx="50" cy="52" r="7.5" fill="#b7321f" /><circle cx="50" cy="52" r="5" fill="#d0452d" />
+            <circle cx="30" cy="60" r="7.5" fill="#b7321f" /><circle cx="30" cy="60" r="5" fill="#d0452d" />
+            <circle cx="69" cy="58" r="7.5" fill="#b7321f" /><circle cx="69" cy="58" r="5" fill="#d0452d" />
+            <circle cx="50" cy="74" r="7" fill="#b7321f" /><circle cx="50" cy="74" r="4.6" fill="#d0452d" />
+          </svg>
+          <div class="name">Pepperoni</div>
+          <div class="what">tomato, mozzarella, pepperoni</div>
+          <div class="note">The one everyone orders.</div>
+        </div>
+        <div class="pie">
+          <span class="num">No. 3</span>
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="47" fill="#d9a35b" />
+            <circle cx="50" cy="50" r="40" fill="#f4dca6" />
+            <g fill="#8a5a3b">
+              <path d="M30 40 a8 7 0 0 1 16 0 z" /><rect x="35.5" y="40" width="5" height="7" rx="2" />
+              <path d="M56 32 a8 7 0 0 1 16 0 z" /><rect x="61.5" y="32" width="5" height="7" rx="2" />
+              <path d="M44 60 a8 7 0 0 1 16 0 z" /><rect x="49.5" y="60" width="5" height="7" rx="2" />
+              <path d="M24 62 a7 6 0 0 1 14 0 z" /><rect x="28.5" y="62" width="4.5" height="6" rx="2" />
+              <path d="M64 58 a7 6 0 0 1 14 0 z" /><rect x="68.5" y="58" width="4.5" height="6" rx="2" />
+            </g>
+            <g fill="#fffaf0"><circle cx="46" cy="44" r="2" /><circle cx="70" cy="46" r="2" /><circle cx="38" cy="74" r="2" /><circle cx="60" cy="76" r="2" /></g>
+            <g stroke="#3c7a48" stroke-width="1.6" stroke-linecap="round"><path d="M52 46 l4 -3" /><path d="M36 52 l3 3" /><path d="M66 70 l3 -3" /></g>
+          </svg>
+          <div class="name">Funghi</div>
+          <div class="what">mushrooms, garlic, thyme</div>
+          <div class="note">Earthy, garlicky, a little fancy.</div>
+        </div>
       </div>
 
-      <div class="row"><h2>Receipts</h2><button id="clear" type="button">Clear receipts</button></div>
-      <div id="receipts" class="receipts"><p class="muted">No orders yet.</p></div>
+      <div class="row">
+        <div>
+          <h2>Receipts</h2>
+          <div class="sub">Printed from the fields the shop received, and nothing else.</div>
+        </div>
+        <button id="clear" type="button">Clear receipts</button>
+      </div>
+      <div id="receipts" class="receipts"><p class="muted empty">No orders yet. Ask your agent for a pie.</p></div>
 
-      <details open>
+      <details class="diag">
         <summary>Gate diagnostics</summary>
         <pre id="diag">checking…</pre>
       </details>
     </main>
+    <footer>Slice of Truth is a demo shop for Did I ask? No real pizza is made, sadly.</footer>
     <!-- Classic script, not a module, so the page also works opened from a file:// path. -->
     <script src="shop.js"></script>
   </body>

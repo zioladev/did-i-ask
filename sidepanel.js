@@ -1250,11 +1250,27 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   function whyLine(result, keys) {
     const reasons = (result && result.reasons) || {};
     const many = keys.length > 1;
+    let draft = {};
+    try { draft = JSON.parse(argsBox.value || '{}') || {}; } catch {}
     return keys.map((k) => {
       const why = (reasons[k] || '').trim();
       const tag = many ? `${k}: ` : '';
-      if (!prov[k]) return why ? tag + why : '';
-      const base = result.verdicts && result.verdicts[k] === 'needed'
+      const needed = result.verdicts && result.verdicts[k] === 'needed';
+      if (!prov[k]) {
+        // A value in their own words: say so in code, not in the model's words, which can
+        // call the field "optional" and "needed" in the same breath.
+        const v = draft[k];
+        if (needed && typeof v === 'string' && v.trim() && statedIn(v, userText)) {
+          return `${tag}You said “${v.trim()}”, so it stays.`;
+        }
+        if (needed && /\boptional\b/i.test(why)) return `${tag}Your request needs it.`;
+        return why ? tag + why : '';
+      }
+      // Continue already took it off: say that, not that it was added.
+      if (removed.includes(k)) {
+        return `${tag}You didn’t type the ${k}. Your ${prov[k]} was taken off the order, because your request doesn’t need it.`;
+      }
+      const base = needed
         ? `You didn’t type the ${k}. Your ${prov[k]} was added, and the check kept it because your request needs it.`
         : `You didn’t type the ${k}. Your ${prov[k]} was added, and your request doesn’t need it.`;
       return tag + (why && !CREDITS_USER.test(why) ? `${base} ${why}` : base);

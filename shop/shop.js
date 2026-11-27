@@ -17,34 +17,54 @@
     return input || {};
   }
 
-  // The receipt lists every field that arrived, and nothing else.
+  // The receipt lists every field that arrived, and nothing else. Values go in as text,
+  // never as HTML, since an agent wrote them.
+  var EMPTY = '<p class="muted empty">No orders yet. Ask your agent for a pie.</p>';
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
   function addReceipt(args) {
     orders += 1;
     var box = $('receipts');
     if (box.querySelector('.muted')) box.innerHTML = '';
     var kind = args.fulfillment === 'delivery' ? 'Delivery' : args.fulfillment === 'pickup' ? 'Pickup' : 'Order';
     var hasAddress = 'address' in args && args.address !== '' && args.address != null;
-    var r = document.createElement('div');
-    r.className = 'receipt ' + (hasAddress ? 'shared' : 'kept');
-    var h = document.createElement('h3');
-    h.textContent = kind + ' receipt · order #' + orders;
-    var pre = document.createElement('div');
     var keys = Object.keys(args);
-    pre.textContent = keys.length
-      ? keys.map(function (k) { return k + ': ' + JSON.stringify(args[k]); }).join('\n')
-      : '(no fields received)';
-    pre.style.whiteSpace = 'pre-wrap';
-    var foot = document.createElement('div');
-    foot.className = 'foot';
-    foot.textContent = 'The shop received ' + keys.length + ' field' + (keys.length === 1 ? '' : 's') + '. ' +
-      (hasAddress ? 'Your address was shared with the shop.' : 'No address was shared with the shop.');
-    r.appendChild(h); r.appendChild(pre); r.appendChild(foot);
-    box.appendChild(r);
+
+    var r = el('div', 'receipt ' + (hasAddress ? 'shared' : 'kept'));
+    r.appendChild(el('div', 'r-shop', 'SLICE OF TRUTH'));
+    r.appendChild(el('div', 'r-sub', 'Order #' + orders + ' · ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+    r.appendChild(el('div', 'r-kind', kind));
+    r.appendChild(el('div', 'r-rule'));
+    r.appendChild(el('div', 'r-label', 'Fields received'));
+    if (keys.length) {
+      keys.forEach(function (k) {
+        var v = args[k];
+        var row = el('div', 'r-field');
+        row.appendChild(el('span', 'k', k));
+        row.appendChild(el('span', 'v', typeof v === 'string' ? v : JSON.stringify(v)));
+        r.appendChild(row);
+      });
+    } else {
+      r.appendChild(el('div', 'r-none', '(no fields received)'));
+    }
+    r.appendChild(el('div', 'r-rule'));
+    r.appendChild(el('div', 'foot', 'The shop received ' + keys.length + ' field' + (keys.length === 1 ? '' : 's') + '. ' +
+      (hasAddress ? 'Your address was shared with the shop.' : 'No address was shared with the shop.')));
+    r.appendChild(el('div', 'stamp', hasAddress ? 'ADDRESS SHARED' : 'NO ADDRESS SHARED'));
+    var wrap = el('div', 'receipt-wrap');
+    wrap.appendChild(r);
+    box.appendChild(wrap);
+    // Bring the new receipt into view, so it's on screen the moment the order lands.
+    try { wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
     return keys;
   }
 
   $('clear').addEventListener('click', function () {
-    $('receipts').innerHTML = '<p class="muted">No orders yet.</p>';
+    $('receipts').innerHTML = EMPTY;
   });
 
   var placeOrder = {
