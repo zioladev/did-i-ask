@@ -125,8 +125,15 @@ destroys the previous one, so overlapping calls killed each other's session.
 **Night-1 gate.** *On-device setup → Run on-device check* reports whether the Prompt API is
 reachable from the side panel and runs one tiny private prompt, showing `inferenceSource`.
 
-Setup lives in the panel's **On-device setup** strip: the Firebase `firebaseConfig` block and
-an App Check debug token, saved with `chrome.storage.local` only. `hybrid/` holds the source
+**No Firebase project needed for the on-device demo.** The extension ships a public Firebase
+web config (`firebase-public-config.js`). A web config names a project; it isn't a secret, and
+every Firebase web app ships one. The SDK requires it even on device. No App Check debug token
+is in this repo. Without one, App Check is never initialized, and nothing needs it: an
+`ONLY_ON_DEVICE` call never reaches the network. Without a token, Compare options runs only
+where Nano can take it, and otherwise says the cloud side needs your own project.
+
+Your own setup lives in the panel's **On-device setup** strip: your `firebaseConfig` block and,
+for the cloud side, an App Check debug token, saved with `chrome.storage.local` only. `hybrid/` holds the source
 and the esbuild config; `hybrid/dist/hybrid.bundle.js` is committed so no build step is
 needed (`cd hybrid && npm ci && npm run build` regenerates it).
 
@@ -137,6 +144,45 @@ receipt lists exactly the fields the shop received and says whether an address w
 A pickup receipt and a delivery receipt side by side show the difference. Its "Gate diagnostics" box shows which
 WebMCP surfaces the page sees, whether registration worked, and what a consumer reads back.
 It's a classic script, so it also works opened from a `file://` path.
+
+## Try it: two paths
+
+### 1. On-device demo, no Firebase account
+
+You need Chrome with Gemini Nano available on your machine (check `chrome://on-device-internals`)
+and WebMCP turned on. Nano needs capable hardware; Chrome's [built-in AI requirements](https://developer.chrome.com/docs/ai/get-started)
+list them.
+
+1. Turn on WebMCP: `chrome://flags/#enable-webmcp-testing` (or
+   `#enable-experimental-web-platform-features`), then relaunch Chrome.
+2. Load Refraktor unpacked (steps below).
+3. Open the demo shop at **https://pizza.ziola.dev** (or open `shop/index.html` from the repo;
+   a `file://` page also needs **Allow access to file URLs** on the extension's details page).
+4. Click the Refraktor toolbar icon. The panel shows `1 tool` and **ready · on device only**.
+5. Try four asks:
+   - `order a pepperoni for pickup, name Sam`: the saved-address autofill is paused, because
+     pickup doesn't need it. **Continue without my address** sends the rest.
+   - `order a pepperoni for delivery, name Sam`: the address stays, and the card says why.
+   - **Compare options** in the footer: reads only the page's public text.
+   - `what's the weather tomorrow?`: no tool fits, so nothing can run.
+
+   For the address steps, first put any made-up address under **On-device setup → Saved home
+   address**.
+
+**Without Nano**, every step that reads your words says that Gemini Nano isn't available and
+that nothing was sent. That's the design: Refraktor never reroutes your words to the cloud.
+
+### 2. Full hybrid comparison, your own Firebase project
+
+To see Compare options fall back to the cloud on a machine without Nano:
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a project and
+   add a Web app. Copy its `firebaseConfig`.
+2. **AI Logic → Get started → Gemini Developer API.**
+3. **App Check → Apps →** register the web app, then **Manage debug tokens → Add**. Copy it.
+4. In the panel, open **On-device setup**, paste the config and the debug token, and **Save**.
+
+Every step that reads your words stays `ONLY_ON_DEVICE` either way.
 
 ## Install (unpacked)
 

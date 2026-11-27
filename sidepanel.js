@@ -15,6 +15,7 @@
 import { callGemini, webmcpToolToGemini, reconcileArgs } from './gemini.js';
 import { textFromResult, resultIsError } from './results.js';
 import * as H from './hybrid/dist/hybrid.bundle.js';
+import { PUBLIC_FIREBASE_CONFIG } from './firebase-public-config.js';
 
 const MAX_LOOPS = 8;
 const TOOL_TIMEOUT_MS = 20000;
@@ -100,9 +101,15 @@ async function init() {
   els.mode.value = state.mode;
   if (stored.hybridConfig) els.hybridConfig.value = JSON.stringify(stored.hybridConfig, null, 2);
   if (stored.hybridDebugToken) els.hybridToken.value = stored.hybridDebugToken;
-  if (stored.hybridConfig && stored.hybridDebugToken) {
+  // Your own saved setup wins. Without one, the shipped public config runs the on-device
+  // demo: no Firebase project or debug token needed, and nothing that reads your words leaves
+  // this machine.
+  const ownConfig = stored.hybridConfig || null;
+  const startConfig = ownConfig || PUBLIC_FIREBASE_CONFIG;
+  if (startConfig) {
     try {
-      H.boot(stored.hybridConfig, stored.hybridDebugToken);
+      H.boot(startConfig, ownConfig ? stored.hybridDebugToken || null : null);
+      state.usingPublicConfig = !ownConfig;
     } catch (err) {
       appendError('On-device setup failed to start: ' + (err.message || err));
     }
@@ -857,7 +864,14 @@ function renderMode() {
 
 function renderHybridState() {
   const ok = H.isReady();
-  els.hybridState.textContent = ok ? `ready · ${H.readyProject()}` : 'not saved';
+  els.hybridState.textContent = !ok
+    ? 'not saved'
+    : H.cloudReady()
+      ? `ready · ${H.readyProject()}`
+      : `ready · on device only${state.usingPublicConfig ? '' : ' · ' + H.readyProject()}`;
+  els.hybridState.title = ok && !H.cloudReady()
+    ? 'Every step that reads your words runs on this device. Compare options needs your own Firebase project and debug token only where Nano is missing.'
+    : '';
   els.hybridState.classList.toggle('ok', ok);
   if (!ok && state.mode === 'hybrid') els.hybridSetup.open = true;
 }
@@ -880,13 +894,14 @@ async function onHybridSave() {
   try {
     const cfg = H.parseConfig(els.hybridConfig.value);
     const token = els.hybridToken.value.trim();
-    if (!token) throw new Error('Paste the App Check debug token too.');
+    // A token is optional: without one, your project runs the on-device steps only.
     await chrome.storage.local.set({ hybridConfig: cfg, hybridDebugToken: token });
     if (H.isReady()) {
       location.reload(); // Firebase initializes once per page; reload picks up the new config
       return;
     }
-    H.boot(cfg, token);
+    H.boot(cfg, token || null);
+    state.usingPublicConfig = false;
     renderHybridState();
     renderKeyHint();
     els.hybridSetup.open = false;
@@ -922,7 +937,7 @@ function sourceLabel(source) {
 async function onHybridSend(text) {
   if (!H.isReady()) {
     els.hybridSetup.open = true;
-    appendError('Save the on-device setup first (Firebase config and App Check debug token).');
+    appendError('This build has no Firebase config yet. Paste one under On-device setup.');
     return;
   }
   if (state.tools.length === 0) {
@@ -1070,8 +1085,13 @@ async function onCompare() {
     appendPublicCard(r);
   } catch (err) {
     thinking.remove();
-    appendError('Compare options: ' + (err.message || err));
-    state.trace.push('COMPARE ERROR: ' + (err.message || err));
+    if (err && err.code === 'needs-cloud-setup') {
+      appendPrivacyNote(err.message);
+      state.trace.push('COMPARE NEEDS CLOUD SETUP: no debug token, and Nano is not available here');
+    } else {
+      appendError('Compare options: ' + (err.message || err));
+      state.trace.push('COMPARE ERROR: ' + (err.message || err));
+    }
   } finally {
     setBusy(false);
   }

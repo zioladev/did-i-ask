@@ -26,6 +26,7 @@ const CLOUD_MODEL = 'gemini-3.5-flash-lite';
 
 let ai = null;
 let projectId = '';
+let cloud = false; // true only when an App Check debug token was given, so cloud calls can pass
 const models = new Map(); // constraint signature -> GenerativeModel
 
 // ── run lock (module level) ─────────────────────────────────────────────────
@@ -78,21 +79,39 @@ export function readyProject() {
 }
 
 // Firebase initializes once per page. To switch config, the panel reloads itself.
+//
+// Two ways to start:
+// - With a debug token: the full hybrid setup. App Check is initialized, so a cloud call
+//   (Compare options on a machine without Nano) carries a token the project accepts.
+// - Without one: the on-device demo. The Firebase AI Logic SDK still runs every call, but
+//   App Check is never initialized. That's safe because ONLY_ON_DEVICE never makes a network
+//   call in firebase 13.4.0: callCloudOrDevice() takes the device branch or throws, and the
+//   App Check token is only requested inside a cloud request. The SDK does insist on a
+//   config with apiKey, projectId and appId even on device (initApiSettings), which is why a
+//   real, public web config ships with the extension.
 export function boot(cfg, debugToken) {
   if (ai) return;
-  // Must be set before initializeAppCheck. A string means "use this registered token".
-  self.FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
   const app = initializeApp(cfg);
-  // The reCAPTCHA providers inject Google's script tag, which MV3 blocks. CustomProvider
-  // loads nothing; in debug mode the SDK exchanges the debug token and never calls getToken.
-  initializeAppCheck(app, {
-    provider: new CustomProvider({
-      getToken: () => Promise.reject(new Error('Refraktor runs on the App Check debug token only.')),
-    }),
-    isTokenAutoRefreshEnabled: false,
-  });
+  if (debugToken) {
+    // Must be set before initializeAppCheck. A string means "use this registered token".
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+    // The reCAPTCHA providers inject Google's script tag, which MV3 blocks. CustomProvider
+    // loads nothing; in debug mode the SDK exchanges the debug token and never calls getToken.
+    initializeAppCheck(app, {
+      provider: new CustomProvider({
+        getToken: () => Promise.reject(new Error('Refraktor runs on the App Check debug token only.')),
+      }),
+      isTokenAutoRefreshEnabled: false,
+    });
+    cloud = true;
+  }
   ai = getAI(app, { backend: new GoogleAIBackend() });
   projectId = cfg.projectId;
+}
+
+// Whether a cloud call can pass App Check here (only with the full hybrid setup).
+export function cloudReady() {
+  return cloud;
 }
 
 export const PRIVATE = InferenceMode.ONLY_ON_DEVICE;
@@ -422,9 +441,22 @@ export function critique(tool, userText, args, provenance) {
 // The prompt is built only from the tool text the page publishes to every visitor, never
 // from the user's words or profile, so PREFER_ON_DEVICE (cloud fallback allowed) fits.
 // inferenceSource says honestly where it ran.
+// Without the full setup there is no App Check token, so a cloud fallback would only be
+// refused by the project. Then it runs only where Nano can take it, and says so otherwise.
+export class NeedsCloudSetup extends Error {
+  constructor() {
+    super(
+      'On this machine Compare options would run in the cloud, and the cloud side needs a Firebase ' +
+      'project with App Check. Add your own under On-device setup to try it. Nothing was sent.',
+    );
+    this.code = 'needs-cloud-setup';
+  }
+}
+
 export function compareOptions(tools, host) {
   return exclusive(async () => {
     if (!tools || tools.length === 0) throw new Error('This page has no tools to read options from.');
+    if (!cloud && (await deviceAvailability()) !== 'available') throw new NeedsCloudSetup();
     const list = tools.map((t) => `- ${t.name}: ${(t.description || '').replace(/\s+/g, ' ').trim()}`).join('\n');
     const model = modelFor(PUBLIC, 'compare', null, {});
     const t0 = performance.now();

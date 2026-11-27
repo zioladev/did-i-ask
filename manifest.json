@@ -12,9 +12,12 @@
   ],
   "host_permissions": [
     "https://firebasevertexai.googleapis.com/*",
-    "https://content-firebaseappcheck.googleapis.com/*"
+    "https://content-firebaseappcheck.googleapis.com/*",
+    "https://pizza.ziola.dev/*"
   ],
-  "optional_host_permissions": ["<all_urls>"],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
   "action": {
     "default_icon": {
       "16": "icons/icon-16.png",

@@ -38,9 +38,9 @@
         <span id="hybrid-state" class="pill">not saved</span>
       </summary>
       <div class="hybrid-body">
-        <label for="hybrid-config">Firebase config (paste the whole <code>firebaseConfig</code> block)</label>
+        <label for="hybrid-config">Your own Firebase config (optional; paste the whole <code>firebaseConfig</code> block). Without it, the built-in public config runs everything on device.</label>
         <textarea id="hybrid-config" rows="5" spellcheck="false" placeholder="const firebaseConfig = { apiKey: ..., projectId: ..., appId: ... };"></textarea>
-        <label for="hybrid-token">App Check debug token</label>
+        <label for="hybrid-token">App Check debug token (optional: only the cloud side of Compare options needs it)</label>
         <input id="hybrid-token" type="password" spellcheck="false" placeholder="the debug token registered for this web app" />
         <div class="hybrid-row">
           <button id="hybrid-save" type="button">Save</button>
