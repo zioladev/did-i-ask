@@ -635,6 +635,32 @@ function appendMessage(who, text) {
   return wrap;
 }
 
+// The on-device pick said no tool on this page does what was asked. Nothing can run from here.
+function appendNoFit(pick, tools) {
+  hideEmpty();
+  const card = document.createElement('div');
+  card.className = 'tool pick nofit';
+  const head = document.createElement('div');
+  head.className = 'tool-head';
+  head.innerHTML = '<span class="label">pick</span><span class="name">no tool fits</span>';
+  const badges = document.createElement('div');
+  badges.className = 'badges';
+  if (pick.source) {
+    const b = document.createElement('span');
+    b.className = 'badge ' + (pick.source === 'on_device' ? 'device' : 'cloud');
+    b.textContent = `tool: ${sourceLabel(pick.source)} · ${(pick.ms / 1000).toFixed(1)} s`;
+    badges.appendChild(b);
+  }
+  const text = document.createElement('div');
+  text.className = 'pick-desc';
+  text.textContent =
+    'No tool on this page fits that, so nothing will run. This page offers: ' +
+    tools.map((t) => t.name).join(', ') + '.';
+  card.append(head, badges, text);
+  els.messages.appendChild(card);
+  scroll();
+}
+
 function appendError(text) {
   hideEmpty();
   const wrap = document.createElement('div');
@@ -814,7 +840,16 @@ async function onHybridSend(text) {
   const thinking = appendThinking('choosing a tool');
   try {
     const pick = await H.pickTool(tools, text, state.host);
-    state.trace.push(`PICK ${pick.tool || '(invalid)'} via ${pick.source} in ${pick.ms} ms raw=${JSON.stringify(pick.raw)}`);
+    state.trace.push(`PICK ${pick.tool || (pick.none ? '(none fits)' : '(invalid)')} via ${pick.source} in ${pick.ms} ms raw=${JSON.stringify(pick.raw)}`);
+    if (pick.none) {
+      thinking.remove();
+      if (state.navGen !== startGen || state.tabId !== startTab) {
+        appendError(PAGE_CHANGED);
+        return;
+      }
+      appendNoFit(pick, tools);
+      return;
+    }
     if (!pick.tool) {
       thinking.remove();
       appendError(`The model answered ${JSON.stringify(pick.raw)}, which isn't a tool on this page. Nothing will run. Try rewording.`);
@@ -990,14 +1025,6 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   badges.className = 'badges';
   const badge = (step, r) => {
     if (!r || !r.source) return;
-    if (r.source === 'only') {
-      // One tool on the page: nothing to choose, so no model ran for this step.
-      const b = document.createElement('span');
-      b.className = 'badge only';
-      b.textContent = `${step}: the only one on this page`;
-      badges.appendChild(b);
-      return;
-    }
     const b = document.createElement('span');
     b.className = 'badge ' + (r.source === 'on_device' ? 'device' : 'cloud');
     b.textContent = `${step}: ${sourceLabel(r.source)} · ${(r.ms / 1000).toFixed(1)} s`;

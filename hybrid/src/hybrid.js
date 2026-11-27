@@ -156,14 +156,22 @@ export function downloadDeviceModel(onProgress) {
 }
 
 // ── step 1: pick a tool ─────────────────────────────────────────────────────
-function pickPrompt(tools, userText, host) {
+function pickPrompt(tools, userText, host, noneId) {
   const list = tools.map((t) => `- ${t.name}: ${(t.description || '').replace(/\s+/g, ' ').trim()}`).join('\n');
   return (
     `You choose which tool a web page agent should call${host ? ` on ${host}` : ''}.\n` +
     `Tools:\n${list}\n\n` +
     `User request: ${userText}\n\n` +
-    `Answer with exactly one tool name from the list.`
+    `Answer with exactly one tool name from the list, the one that does what the user asked. ` +
+    `If no tool on the list does what the user asked, answer ${noneId}.`
   );
+}
+
+// The "no tool fits" answer. It can't be a tool name, or a real tool would be unreachable.
+function noneIdFor(names) {
+  let id = 'none';
+  while (names.includes(id)) id = '_' + id;
+  return id;
 }
 
 // Nano with a JSON Schema constraint returns a JSON string ("\"open_deck\""); the cloud
@@ -183,19 +191,20 @@ export function pickTool(tools, userText, host) {
   return exclusive(async () => {
     const names = tools.map((t) => t.name);
     if (names.length === 0) throw new Error('This page has no tools to pick from.');
-    // With one tool the enum has one value, so the constrained answer is forced and a model call
-    // would decide nothing (it took ~30 s on Nano to say the only possible word). Skip it and say
-    // so honestly: source 'only' means no model ran for this step.
-    if (names.length === 1) return { tool: names[0], raw: '', source: 'only', ms: 0 };
+    // The enum always includes a "none" answer, so even a one-tool page is a real decision:
+    // Nano can say that the request doesn't fit anything here, and then nothing runs.
+    const noneId = noneIdFor(names);
     await requireDevice();
-    const model = modelFor(PRIVATE, 'pick:' + JSON.stringify(names), { type: 'string', enum: names });
+    const choices = [...names, noneId];
+    const model = modelFor(PRIVATE, 'pick:' + JSON.stringify(choices), { type: 'string', enum: choices });
     const t0 = performance.now();
-    const result = await model.generateContent(pickPrompt(tools, userText, host));
+    const result = await model.generateContent(pickPrompt(tools, userText, host, noneId));
     const ms = Math.round(performance.now() - t0);
     const raw = result.response.text();
     const pick = normalizePick(raw);
     return {
       tool: names.includes(pick) ? pick : null, // validated tool id, or null
+      none: pick === noneId, // the model said no tool on this page fits
       raw,
       source: result.response.inferenceSource, // 'on_device' | 'in_cloud'
       ms,

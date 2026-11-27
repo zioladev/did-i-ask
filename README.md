@@ -56,9 +56,9 @@ asks Gemini Nano, through [Firebase AI Logic](https://firebase.google.com/docs/a
 `InferenceMode.ONLY_ON_DEVICE`, two small structured questions:
 
 1. **Which tool?** The page's tool names become an enum constraint, so the answer can only
-   be a real tool id. It's validated again before anything is shown. When the page has only
-   one tool, the enum would force the answer, so no model runs and the badge says
-   "the only one on this page" instead of claiming a pick.
+   be a real tool id, or `none` when no tool on the page does what you asked. That keeps it
+   a real decision even on a one-tool page: `none` shows "no tool fits" and nothing can run.
+   The answer is validated again before anything is shown.
 2. **With what arguments?** The chosen tool's `inputSchema` becomes the constraint. Skipped
    for tools that take none.
 
