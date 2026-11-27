@@ -70,7 +70,9 @@ public options comparison below.
 
 The panel then shows a card: the tool, a badge for each step with the SDK's own
 `response.inferenceSource` and the time it took, and the arguments, which you can edit.
-**Nothing runs until you press Execute.** One tool per request, no chaining. The card says
+While Nano works, each step shows live with a running timer, and finished steps stay with
+where they ran and how long they took. Empty optional fields are dropped before the card, so
+nothing you didn't say is sent as a blank. **Nothing runs until you press Execute.** One tool per request, no chaining. The card says
 "sent" only after the page's `executeTool` returns; if the call fails it says "not sent".
 
 **Did I ask?** Before the card appears, a third private Nano call checks the draft. Required
@@ -79,6 +81,10 @@ the field descriptions the page publishes and where each value came from, and an
 `needed` or `not_needed` for each, with a one-line reason per field (structured output, so
 each verdict can only be one of the two). Any `not_needed` field pauses the card, and the
 reason shown is the one for the field it paused on:
+
+Where a value came from is kept by the panel, not left to the model's phrasing. A saved
+value is never described as something you asked for: the card says you didn't type it and
+whether your request needs it, and drops any model reason that credits you with it.
 
 - **Continue without my address** (or without whatever was flagged) drops those fields and
   sends the draft once. If you didn't edit anything else, the check already judged every

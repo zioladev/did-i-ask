@@ -191,6 +191,10 @@ body {
 }
 
 .thinking { color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+.stages { font-family: var(--mono); font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+.stage.done { color: var(--ok); }
+.stage.running { color: var(--text-dim); }
+.stage.running::after { content: "▋"; animation: blink 1s steps(2) infinite; margin-left: 4px; }
 .thinking::after { content: "▋"; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 

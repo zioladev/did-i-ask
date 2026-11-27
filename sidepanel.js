@@ -673,6 +673,59 @@ function appendError(text) {
   scroll();
 }
 
+// Live progress for the on-device steps: the running step ticks a timer, and each finished
+// step stays as a line with where it ran and how long it took, so a long wait reads as work.
+function appendStages() {
+  hideEmpty();
+  const box = document.createElement('div');
+  box.className = 'stages';
+  els.messages.appendChild(box);
+  let line = null;
+  let timer = null;
+  let t0 = 0;
+  let label = '';
+  const stop = () => { if (timer) clearInterval(timer); timer = null; };
+  const tick = () => {
+    if (line) line.textContent = `${label} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+  };
+  return {
+    start(text) {
+      stop();
+      label = text;
+      line = document.createElement('div');
+      line.className = 'stage running';
+      box.appendChild(line);
+      t0 = performance.now();
+      tick();
+      timer = setInterval(tick, 100);
+      scroll();
+    },
+    done(step, r) {
+      stop();
+      if (!line) return;
+      line.className = 'stage done';
+      line.textContent = r && r.source
+        ? `✓ ${step}: ${sourceLabel(r.source)} · ${(r.ms / 1000).toFixed(1)} s`
+        : `✓ ${step}`;
+      line = null;
+    },
+    remove() {
+      stop();
+      box.remove();
+    },
+  };
+}
+
+// An empty optional value carries nothing the user said, so it isn't sent at all (the shop's
+// receipt then lists only real fields). Required fields stay, so "Missing:" still catches them.
+function dropEmptyOptional(args, tool) {
+  const req = (tool.inputSchema && Array.isArray(tool.inputSchema.required)) ? tool.inputSchema.required : [];
+  for (const k of Object.keys(args)) {
+    if (!req.includes(k) && (args[k] === '' || args[k] === null || args[k] === undefined)) delete args[k];
+  }
+  return args;
+}
+
 function appendThinking(text = 'thinking') {
   hideEmpty();
   const el = document.createElement('div');
@@ -837,9 +890,11 @@ async function onHybridSend(text) {
   const startGen = state.navGen;
   const startTab = state.tabId;
   setBusy(true);
-  const thinking = appendThinking('choosing a tool');
+  const thinking = appendStages();
   try {
+    thinking.start('choosing a tool, on device');
     const pick = await H.pickTool(tools, text, state.host);
+    thinking.done('tool', pick);
     state.trace.push(`PICK ${pick.tool || (pick.none ? '(none fits)' : '(invalid)')} via ${pick.source} in ${pick.ms} ms raw=${JSON.stringify(pick.raw)}`);
     if (pick.none) {
       thinking.remove();
@@ -862,16 +917,18 @@ async function onHybridSend(text) {
     let check = null;
     let checkErr = null;
     if (H.toolTakesArgs(tool)) {
-      thinking.textContent = 'filling in the details';
+      thinking.start('filling in the details, on device');
       fill = await H.fillArgs(tool, text);
-      args = reconcileArgs(fill.args || {}, tool.inputSchema);
+      thinking.done('details', fill);
+      args = dropEmptyOptional(reconcileArgs(fill.args || {}, tool.inputSchema), tool);
       state.trace.push(`ARGS ${tool.name} via ${fill.source} in ${fill.ms} ms ${JSON.stringify(args)}${fill.args ? '' : ' (unparsed raw=' + JSON.stringify(fill.raw) + ')'}`);
       provenance = autofillFromProfile(tool, args);
       if (Object.keys(provenance).length) state.trace.push('AUTOFILL ' + Object.keys(provenance).join(', ') + ' from the saved home address');
-      thinking.textContent = 'did you ask for all of this?';
+      thinking.start('checking: did you ask for all of this? On device');
       try {
         check = await H.critique(tool, text, args, provenance);
         traceCheck(tool, check);
+        thinking.done('check', check);
       } catch (err) {
         checkErr = err;
         state.trace.push('CHECK ERROR: ' + (err.message || err));
@@ -1101,6 +1158,25 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   let removed = [];      // fields Continue took off the draft, so the verdict can say so
 
   const fieldList = (keys) => keys.join(', ');
+
+  // Words that would credit the user with a value they never typed. Nano's reason is only shown
+  // for an autofilled field if it says none of this; the rest of the line is written here, from
+  // the autofill record, so the card can't claim the user asked for their saved address.
+  const CREDITS_USER = /\b(user|you|they|customer)\b[^.]{0,60}\b(request|ask|gave|give|given|provid|specif|suppl|mention|enter|type|want|includ|state)/i;
+  function whyLine(result, keys) {
+    const reasons = (result && result.reasons) || {};
+    const many = keys.length > 1;
+    return keys.map((k) => {
+      const why = (reasons[k] || '').trim();
+      const tag = many ? `${k}: ` : '';
+      if (!prov[k]) return why ? tag + why : '';
+      const base = result.verdicts && result.verdicts[k] === 'needed'
+        ? `You didn’t type the ${k}. Your ${prov[k]} was added, and the check kept it because your request needs it.`
+        : `You didn’t type the ${k}. Your ${prov[k]} was added, and your request doesn’t need it.`;
+      return tag + (why && !CREDITS_USER.test(why) ? `${base} ${why}` : base);
+    }).filter(Boolean).join(' ');
+  }
+
   function render(result, err, forJson) {
     if (!takesArgs) return;
     if (err) {
@@ -1124,25 +1200,36 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
       criticTitle.textContent = autofilled.length
         ? `Did I ask? Paused. Your ${prov[autofilled[0]]} was added, and you didn’t ask to send it.`
         : `Did I ask? Paused. You didn’t ask to send: ${fieldList(flagged)}.`;
-      criticWhy.textContent = result.reason || '';
+      criticWhy.textContent = whyLine(result, flagged);
     } else {
       status = 'clean';
       checkedJson = forJson;
       flagged = [];
       critic.className = 'critic clean';
+      // Fields the user never typed but the check judged needed (a saved address on a delivery).
+      const keptAuto = result.checked.filter((k) => prov[k]);
+      const keptAutoText = keptAuto.length
+        ? ` You didn’t type ${keptAuto.length === 1 ? 'it' : 'them'}, but your request needs ${keptAuto.length === 1 ? 'it' : 'them'}: your ${keptAuto.map((k) => prov[k]).join(', ')} ${keptAuto.length === 1 ? 'was' : 'were'} added to fulfill it.`
+        : '';
       if (removed.length) {
         // After Continue the verdict is about what was decided: the extra field is gone.
         const autoGone = removed.filter((k) => prov[k]);
         const gone = autoGone.length === removed.length && autoGone.length === 1
           ? `Your ${prov[autoGone[0]]} is`
           : `${fieldList(removed)} ${removed.length === 1 ? 'is' : 'are'}`;
-        criticTitle.textContent = `Did I ask? Yes, now. ${gone} off the order, and everything left is what you asked for.`;
+        criticTitle.textContent = keptAuto.length
+          ? `Did I ask? Yes, now. ${gone} off the order.${keptAutoText}`
+          : `Did I ask? Yes, now. ${gone} off the order, and everything left is what you asked for.`;
+        criticWhy.textContent = whyLine(lastResult || result, removed) || whyLine(result, result.checked);
+      } else if (keptAuto.length) {
+        criticTitle.textContent = `Did I ask? Yes.${keptAutoText}`;
+        criticWhy.textContent = whyLine(result, result.checked);
       } else {
         criticTitle.textContent = result.checked.length
-          ? `Did I ask? Yes. Everything optional in this draft (${fieldList(result.checked)}) is what you asked for.`
+          ? `Did I ask? Yes. Everything optional in this draft (${fieldList(result.checked)}) is in what you asked for.`
           : 'Did I ask? Nothing optional in this draft, so there’s nothing extra to check.';
+        criticWhy.textContent = whyLine(result, result.checked);
       }
-      criticWhy.textContent = result.reason || '';
     }
     if (result) lastResult = result;
     if (result && result.source) badge(badges.querySelector('.badge.check') ? 'recheck' : 'check', result);
@@ -1208,6 +1295,14 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   async function recheck(a) {
     setBusy(true);
     const json = JSON.stringify(a);
+    critic.className = 'critic';
+    criticWhy.textContent = '';
+    const t0 = performance.now();
+    const tick = () => {
+      criticTitle.textContent = `Checking again on device · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+    };
+    tick();
+    const timer = setInterval(tick, 100);
     try {
       const r = await H.critique(tool, ctx.userText, a, prov);
       traceCheck(tool, r);
@@ -1216,6 +1311,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
       state.trace.push('CHECK ERROR: ' + (err.message || err));
       render(null, err, null);
     } finally {
+      clearInterval(timer);
       setBusy(false);
     }
     return status;

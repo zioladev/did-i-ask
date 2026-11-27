@@ -343,7 +343,9 @@ function criticPrompt(tool, userText, args, keys, provenance) {
     (decided ? `Already decided: ${decided}\n` : '') +
     `Fields to check:\n${checks}\n\n` +
     `For each field to check, answer "needed" if the user asked for it, or if the request can't be done correctly without it. ` +
-    `Otherwise answer "not_needed". Right after each answer, give a one-sentence reason about that same field in the key named after it with "_why" added (for example address_why).`
+    `Otherwise answer "not_needed". A value that came from the user's saved details is not something they said: ` +
+    `in its reason, name what in the request makes it needed or not (for example, they asked for delivery), and never say they gave or requested it. ` +
+    `Right after each answer, give a one-sentence reason about that same field in the key named after it with "_why" added (for example address_why).`
   );
 }
 
