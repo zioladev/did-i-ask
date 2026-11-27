@@ -716,6 +716,37 @@ function appendStages() {
   };
 }
 
+// A required choice (a string enum) is the agent's pick, not the user's, when the user's words
+// don't name the chosen value. Then the card asks before anything is checked or sent, so an
+// unrequested option (say, a paid delivery) can't ride along. This is a literal check of the
+// user's words, done in code: no model can talk itself into "they asked for it".
+function statedIn(value, text) {
+  const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const v = norm(value);
+  const t = norm(text);
+  if (!v) return true;
+  for (let cut = 0; cut <= 3; cut++) {
+    const stem = v.slice(0, v.length - cut);
+    if (stem.length < Math.min(5, v.length)) break;
+    if (t.includes(stem)) return true;
+  }
+  return false;
+}
+
+function unstatedChoices(tool, args, text) {
+  const schema = tool.inputSchema || {};
+  const props = schema.properties || {};
+  const req = Array.isArray(schema.required) ? schema.required : [];
+  const out = [];
+  for (const k of req) {
+    const p = props[k];
+    if (!p || !Array.isArray(p.enum) || p.enum.length < 2 || !p.enum.every((x) => typeof x === 'string')) continue;
+    if (args[k] === undefined || statedIn(args[k], text)) continue;
+    out.push({ field: k, options: p.enum.slice(), chose: args[k] });
+  }
+  return out;
+}
+
 // An empty optional value carries nothing the user said, so it isn't sent at all (the shop's
 // receipt then lists only real fields). Required fields stay, so "Missing:" still catches them.
 function dropEmptyOptional(args, tool) {
@@ -916,6 +947,7 @@ async function onHybridSend(text) {
     let provenance = {};
     let check = null;
     let checkErr = null;
+    let choose = [];
     if (H.toolTakesArgs(tool)) {
       thinking.start('filling in the details, on device');
       fill = await H.fillArgs(tool, text);
@@ -924,14 +956,18 @@ async function onHybridSend(text) {
       state.trace.push(`ARGS ${tool.name} via ${fill.source} in ${fill.ms} ms ${JSON.stringify(args)}${fill.args ? '' : ' (unparsed raw=' + JSON.stringify(fill.raw) + ')'}`);
       provenance = autofillFromProfile(tool, args);
       if (Object.keys(provenance).length) state.trace.push('AUTOFILL ' + Object.keys(provenance).join(', ') + ' from the saved home address');
-      thinking.start('checking: did you ask for all of this? On device');
-      try {
-        check = await H.critique(tool, text, args, provenance);
-        traceCheck(tool, check);
-        thinking.done('check', check);
-      } catch (err) {
-        checkErr = err;
-        state.trace.push('CHECK ERROR: ' + (err.message || err));
+      choose = unstatedChoices(tool, args, text);
+      for (const c of choose) state.trace.push(`UNSTATED ${c.field}=${JSON.stringify(c.chose)}: not in the user's words, asking`);
+      if (!choose.length) {
+        thinking.start('checking: did you ask for all of this? On device');
+        try {
+          check = await H.critique(tool, text, args, provenance);
+          traceCheck(tool, check);
+          thinking.done('check', check);
+        } catch (err) {
+          checkErr = err;
+          state.trace.push('CHECK ERROR: ' + (err.message || err));
+        }
       }
     }
     thinking.remove();
@@ -939,7 +975,7 @@ async function onHybridSend(text) {
       appendError(PAGE_CHANGED);
       return;
     }
-    state.liveCard = appendPickCard(tool, args, pick, fill, startGen, { userText: text, provenance, check, checkErr, tabId: startTab });
+    state.liveCard = appendPickCard(tool, args, pick, fill, startGen, { userText: text, provenance, check, checkErr, choose, tabId: startTab });
   } catch (err) {
     thinking.remove();
     const msg = err.message || String(err);
@@ -1140,13 +1176,16 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     b.textContent = label;
     return b;
   };
+  const choiceRow = document.createElement('div');
+  choiceRow.className = 'pick-actions choices';
+  choiceRow.hidden = true;
   const exec = mk('Execute');
   const cont = mk('Continue without these');
   const keep = mk('Keep it and send', true);
   const dismiss = mk('Dismiss', true);
   row.append(exec, cont, keep, dismiss);
 
-  card.append(head, badges, desc, argsBox, from, critic, note, row);
+  card.append(head, badges, desc, argsBox, from, critic, note, choiceRow, row);
   els.messages.appendChild(card);
   scroll();
 
@@ -1239,6 +1278,13 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   }
 
   function applyButtons() {
+    choiceRow.hidden = status !== 'choose';
+    if (status === 'choose') {
+      exec.hidden = true;
+      cont.hidden = true;
+      keep.hidden = true;
+      return;
+    }
     exec.hidden = status === 'flagged';
     exec.textContent = status === 'error' ? 'Check again' : 'Execute';
     cont.hidden = status !== 'flagged';
@@ -1249,7 +1295,30 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     keep.textContent = status === 'error' ? 'Send unchecked' : 'Keep it and send';
   }
 
-  render(ctx.check, ctx.checkErr, ctx.check ? JSON.stringify(args) : null);
+  // Required choices the user didn't make, asked one at a time before the check runs.
+  const pending = (ctx.choose || []).slice();
+  let userText = ctx.userText;
+  const cap = (x) => String(x).charAt(0).toUpperCase() + String(x).slice(1);
+  function showChoice(c) {
+    status = 'choose';
+    checkedJson = null;
+    flagged = [];
+    critic.hidden = false;
+    critic.className = 'critic flagged';
+    criticTitle.textContent =
+      `Did I ask? Paused. You didn’t say which ${c.field}, and the agent picked “${c.chose}”.`;
+    criticWhy.textContent = 'You choose. Nothing is checked or sent until you do.';
+    choiceRow.textContent = '';
+    for (const opt of c.options) {
+      const b = mk(cap(opt), true);
+      b.addEventListener('click', () => onChoose(c, opt));
+      choiceRow.appendChild(b);
+    }
+    applyButtons();
+  }
+
+  if (pending.length) showChoice(pending[0]);
+  else render(ctx.check, ctx.checkErr, ctx.check ? JSON.stringify(args) : null);
   if (!takesArgs) applyButtons();
 
   let done = false;
@@ -1266,6 +1335,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
       buttons.forEach((b) => { b.disabled = true; });
       argsBox.disabled = true;
       card.classList.add('retired');
+      choiceRow.hidden = true;
       note.textContent = why;
       if (state.liveCard === api) state.liveCard = null;
     },
@@ -1299,12 +1369,12 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     criticWhy.textContent = '';
     const t0 = performance.now();
     const tick = () => {
-      criticTitle.textContent = `Checking again on device · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+      criticTitle.textContent = `${lastResult ? 'Checking again' : 'Checking'} on device · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
     };
     tick();
     const timer = setInterval(tick, 100);
     try {
-      const r = await H.critique(tool, ctx.userText, a, prov);
+      const r = await H.critique(tool, userText, a, prov);
       traceCheck(tool, r);
       render(r, null, json);
     } catch (err) {
@@ -1319,6 +1389,21 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
 
   // The card belongs to one page on one tab. Either changing makes it unrunnable.
   const stale = () => state.navGen !== gen || state.tabId !== ctx.tabId;
+
+  async function onChoose(c, value) {
+    if (state.busy || done || status !== 'choose') return;
+    if (stale()) return api.retire('the page changed, so this pick no longer applies');
+    const a = readArgs();
+    if (!a) return;
+    a[c.field] = value;
+    setArgs(a);
+    pending.shift();
+    // The critic judges against what the user said, and now they've said this too.
+    userText += ` (Asked which ${c.field}, they chose ${value}.)`;
+    state.trace.push(`CHOSE ${c.field}=${JSON.stringify(value)} (agent had ${JSON.stringify(c.chose)})`);
+    if (pending.length) return showChoice(pending[0]);
+    await recheck(a);
+  }
 
   dismiss.addEventListener('click', () => {
     if (state.busy) return;

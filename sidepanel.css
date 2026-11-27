@@ -411,6 +411,7 @@ body {
 .critic.error { border-color: var(--danger); }
 .tool.pick.failed .pick-note { color: var(--danger); }
 .tool.pick.nofit .tool-head .name { color: var(--text-dim); }
+.pick-actions.choices { margin-bottom: 4px; }
 .critic.error .critic-title { color: var(--danger); }
 .pick-actions { flex-wrap: wrap; }
 .tool.public { border-color: var(--border); }

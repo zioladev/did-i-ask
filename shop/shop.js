@@ -63,6 +63,14 @@
     },
     execute: function (input) {
       var args = argsOf(input);
+      // A real shop can't deliver without an address, so it refuses rather than take the order.
+      if (args.fulfillment === 'delivery' && !(typeof args.address === 'string' && args.address.trim())) {
+        log('[' + new Date().toLocaleTimeString() + '] place_order refused (delivery without an address): ' + JSON.stringify(args));
+        return Promise.resolve({
+          isError: true,
+          content: [{ type: 'text', text: 'No order placed: delivery needs an address.' }]
+        });
+      }
       var keys = addReceipt(args);
       log('[' + new Date().toLocaleTimeString() + '] place_order called with ' + JSON.stringify(args));
       return Promise.resolve({

@@ -94,9 +94,16 @@ whether your request needs it, and drops any model reason that credits you with 
 - If the check can't finish, nothing is sent. **Check again** retries; **Send unchecked** is
   the override.
 
+**A choice you didn't make.** Before the check runs, the panel compares each required choice
+in the draft (a field with a fixed list of values) with your own words. If you didn't name the
+value the agent picked (say it picked delivery when you only said "order a pepperoni"), the
+card pauses with one button per option. Nothing is checked or sent until you choose, and the
+check then runs knowing you chose it. This part is a literal check of your words, in code.
+
 To give it something to catch, the panel acts like an eager agent: a **saved home address**
 (On-device setup) is filled into any empty tool field whose name contains `address`. The
-card says which fields were autofilled.
+card says which fields were autofilled. The shop refuses a delivery without an address, as a real
+one would, so a dropped address can never turn into an addressless delivery.
 
 **Compare options** (footer) is the one public prompt. It's built only from the tool text
 the page publishes to every visitor, never from your words or your address, so it runs
