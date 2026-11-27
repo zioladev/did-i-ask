@@ -97,8 +97,14 @@ whether your request needs it, and drops any model reason that credits you with 
 **A choice you didn't make.** Before the check runs, the panel compares each required choice
 in the draft (a field with a fixed list of values) with your own words. If you didn't name the
 value the agent picked (say it picked delivery when you only said "order a pepperoni"), the
-card pauses with one button per option. Nothing is checked or sent until you choose, and the
-check then runs knowing you chose it. This part is a literal check of your words, in code.
+card pauses with one button per option. The agent's guess is left out of the draft, and saved
+details wait too: they're added only after you choose, and a field the site ties to the other
+option (an address "only needed for delivery", after you pick Pickup) stays empty. The card says
+what was added once you've chosen. Nothing is checked or sent until you choose, and the check
+then runs knowing you chose it. This part is a literal check of your words, in code.
+
+**Dismiss** clears the card and puts your words back in the ask box, so you can add "for pickup"
+and send again.
 
 To give it something to catch, the panel acts like an eager agent: a **saved home address**
 (On-device setup) is filled into any empty tool field whose name contains `address`. The

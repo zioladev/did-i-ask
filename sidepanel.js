@@ -741,8 +741,13 @@ function unstatedChoices(tool, args, text) {
   for (const k of req) {
     const p = props[k];
     if (!p || !Array.isArray(p.enum) || p.enum.length < 2 || !p.enum.every((x) => typeof x === 'string')) continue;
-    if (args[k] === undefined || statedIn(args[k], text)) continue;
-    out.push({ field: k, options: p.enum.slice(), chose: args[k] });
+    const v = args[k];
+    if (v !== undefined && v !== null && v !== '' && statedIn(v, text)) continue;
+    if (v !== undefined && v !== null && v !== '' && !p.enum.includes(v)) continue; // reconcile's job
+    // A user who named one of the options answered it, even if the agent put another.
+    const named = p.enum.filter((o) => statedIn(o, text));
+    if (named.length === 1) { args[k] = named[0]; continue; }
+    out.push({ field: k, options: p.enum.slice(), chose: (v === '' || v === null) ? undefined : v });
   }
   return out;
 }
@@ -954,10 +959,17 @@ async function onHybridSend(text) {
       thinking.done('details', fill);
       args = dropEmptyOptional(reconcileArgs(fill.args || {}, tool.inputSchema), tool);
       state.trace.push(`ARGS ${tool.name} via ${fill.source} in ${fill.ms} ms ${JSON.stringify(args)}${fill.args ? '' : ' (unparsed raw=' + JSON.stringify(fill.raw) + ')'}`);
-      provenance = autofillFromProfile(tool, args);
-      if (Object.keys(provenance).length) state.trace.push('AUTOFILL ' + Object.keys(provenance).join(', ') + ' from the saved home address');
       choose = unstatedChoices(tool, args, text);
-      for (const c of choose) state.trace.push(`UNSTATED ${c.field}=${JSON.stringify(c.chose)}: not in the user's words, asking`);
+      for (const c of choose) {
+        // The agent's guess never reaches the draft: the field stays empty until they choose.
+        state.trace.push(`UNSTATED ${c.field}=${JSON.stringify(c.chose)}: not in the user's words, asking (guess left out of the draft)`);
+        delete args[c.field];
+      }
+      // Saved details are added only once every choice is made, so an answer can decide them.
+      if (!choose.length) {
+        provenance = autofillFromProfile(tool, args);
+        if (Object.keys(provenance).length) state.trace.push('AUTOFILL ' + Object.keys(provenance).join(', ') + ' from the saved home address');
+      }
       if (!choose.length) {
         thinking.start('checking: did you ask for all of this? On device');
         try {
@@ -993,13 +1005,22 @@ async function onHybridSend(text) {
 
 // The eager-agent step the critic exists to catch: any empty tool field whose name says
 // "address" gets the saved home address. Returns { field: 'where it came from' }.
-function autofillFromProfile(tool, args) {
+// After the user answers a choice, `answered` is [{ value, options }]: a field whose description
+// names another option of that choice and not theirs ("Only needed for delivery" after Pickup)
+// is left empty, because they've just said they don't want that.
+function autofillFromProfile(tool, args, answered = []) {
   const filled = {};
   if (!state.homeAddress) return filled;
   const props = (tool.inputSchema && tool.inputSchema.properties) || {};
+  const tiedElsewhere = (v) => {
+    const d = String((v && v.description) || '').toLowerCase();
+    return answered.some(({ value, options }) =>
+      !d.includes(String(value).toLowerCase()) &&
+      options.some((o) => o !== value && d.includes(String(o).toLowerCase())));
+  };
   for (const [k, v] of Object.entries(props)) {
     const isText = !v || !v.type || v.type === 'string';
-    if (/address/i.test(k) && isText && (args[k] === undefined || args[k] === null || args[k] === '')) {
+    if (/address/i.test(k) && isText && !tiedElsewhere(v) && (args[k] === undefined || args[k] === null || args[k] === '')) {
       args[k] = state.homeAddress;
       filled[k] = 'saved home address';
     }
@@ -1144,16 +1165,20 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   const from = document.createElement('div');
   from.className = 'pick-from';
   const prov = ctx.provenance || {};
-  const provKeys = Object.keys(prov);
-  if (provKeys.length) {
-    from.innerHTML = 'Autofilled: ';
-    provKeys.forEach((k, i) => {
-      const b = document.createElement('b');
-      b.textContent = k;
-      from.append(i ? ', ' : '', b, ` from your ${prov[k]}`);
-    });
+  function renderFrom() {
+    const provKeys = Object.keys(prov);
+    from.textContent = '';
+    if (provKeys.length) {
+      from.append('Autofilled: ');
+      provKeys.forEach((k, i) => {
+        const b = document.createElement('b');
+        b.textContent = k;
+        from.append(i ? ', ' : '', b, ` from your ${prov[k]}`);
+      });
+    }
+    from.hidden = provKeys.length === 0;
   }
-  from.hidden = provKeys.length === 0;
+  renderFrom();
 
   const critic = document.createElement('div');
   critic.className = 'critic';
@@ -1297,6 +1322,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
 
   // Required choices the user didn't make, asked one at a time before the check runs.
   const pending = (ctx.choose || []).slice();
+  const answered = [];
   let userText = ctx.userText;
   const cap = (x) => String(x).charAt(0).toUpperCase() + String(x).slice(1);
   function showChoice(c) {
@@ -1305,12 +1331,16 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     flagged = [];
     critic.hidden = false;
     critic.className = 'critic flagged';
-    criticTitle.textContent =
-      `Did I ask? Paused. You didn’t say which ${c.field}, and the agent picked “${c.chose}”.`;
-    criticWhy.textContent = 'You choose. Nothing is checked or sent until you do.';
+    const opts = c.options.map(cap);
+    const either = opts.length === 2 ? `${opts[0].toLowerCase()} or ${opts[1].toLowerCase()}` : `which ${c.field}`;
+    criticTitle.textContent = `Did I ask? Paused. You didn’t say ${either}.`;
+    criticWhy.textContent = (c.chose !== undefined
+      ? `The agent guessed “${c.chose}”, so that's left out of the draft. `
+      : '') + 'Pick one. Nothing is filled in, checked or sent until you do.';
     choiceRow.textContent = '';
     for (const opt of c.options) {
-      const b = mk(cap(opt), true);
+      const b = mk(cap(opt));
+      b.classList.add('choice');
       b.addEventListener('click', () => onChoose(c, opt));
       choiceRow.appendChild(b);
     }
@@ -1393,22 +1423,48 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   async function onChoose(c, value) {
     if (state.busy || done || status !== 'choose') return;
     if (stale()) return api.retire('the page changed, so this pick no longer applies');
-    const a = readArgs();
-    if (!a) return;
+    let a;
+    try {
+      a = JSON.parse(argsBox.value || '{}');
+      if (!a || typeof a !== 'object' || Array.isArray(a)) throw new Error('not an object');
+    } catch {
+      note.textContent = 'The arguments need to be a JSON object.';
+      return;
+    }
+    note.textContent = '';
     a[c.field] = value;
-    setArgs(a);
+    answered.push({ value, options: c.options });
     pending.shift();
     // The critic judges against what the user said, and now they've said this too.
     userText += ` (Asked which ${c.field}, they chose ${value}.)`;
-    state.trace.push(`CHOSE ${c.field}=${JSON.stringify(value)} (agent had ${JSON.stringify(c.chose)})`);
-    if (pending.length) return showChoice(pending[0]);
+    state.trace.push(`CHOSE ${c.field}=${JSON.stringify(value)} (agent had guessed ${JSON.stringify(c.chose)})`);
+    if (pending.length) { setArgs(a); return showChoice(pending[0]); }
+    // Now the eager step runs, with their answer in hand.
+    const added = autofillFromProfile(tool, a, answered);
+    Object.assign(prov, added);
+    setArgs(a);
+    renderFrom();
+    const addedKeys = Object.keys(added);
+    if (addedKeys.length) {
+      state.trace.push('AUTOFILL ' + addedKeys.join(', ') + ` from the saved home address, after they chose ${value}`);
+    }
     await recheck(a);
+    if (addedKeys.length && !done) {
+      note.textContent = `You chose ${value}, so your saved home ${addedKeys.join(', ')} was added after that. It wasn't in the draft before.`;
+    }
   }
 
+  // Dismiss takes the card away and hands their words back, so they can reword and send again.
   dismiss.addEventListener('click', () => {
     if (state.busy) return;
     api.retire('dismissed, nothing ran');
-    state.trace.push('DISMISSED ' + tool.name);
+    state.trace.push('DISMISSED ' + tool.name + ' (card cleared, their words back in the ask box)');
+    card.remove();
+    els.input.value = ctx.userText || '';
+    autosize();
+    els.input.focus();
+    const end = els.input.value.length;
+    try { els.input.setSelectionRange(end, end); } catch {}
   });
 
   exec.addEventListener('click', async () => {

@@ -412,6 +412,17 @@ body {
 .tool.pick.failed .pick-note { color: var(--danger); }
 .tool.pick.nofit .tool-head .name { color: var(--text-dim); }
 .pick-actions.choices { margin-bottom: 4px; }
+/* .ghost elsewhere is a 32px icon button; in a card it sizes to its words. */
+.pick-actions button.ghost { width: auto; flex: none; font-size: 12px; }
+.pick-actions button { font-size: 12px; line-height: 1.3; }
+.pick-actions button.choice {
+  min-width: 88px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--accent-dim);
+  padding: 6px 14px;
+}
+.pick-actions button.choice:hover { background: var(--accent-dim); color: #fff; }
 .critic.error .critic-title { color: var(--danger); }
 .pick-actions { flex-wrap: wrap; }
 .tool.public { border-color: var(--border); }
