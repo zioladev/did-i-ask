@@ -103,6 +103,22 @@ async function discover() {
   }
 }
 
+// executeTool's second argument changed shape across Chrome builds: newer document.modelContext
+// wants the args as an object (a string throws "parameter 2 is not of type 'object'"), while the
+// testing surface and older builds take a JSON string. A string parameter would quietly turn an
+// object into "[object Object]" instead of throwing, so the testing surface gets the string first;
+// every other surface gets the object first and falls back to the string only on a TypeError.
+async function callExecute(ctx, tool, args) {
+  const testing = typeof navigator !== 'undefined' && ctx === navigator.modelContextTesting;
+  if (testing) return await ctx.executeTool(tool, JSON.stringify(args));
+  try {
+    return await ctx.executeTool(tool, args);
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err;
+    return await ctx.executeTool(tool, JSON.stringify(args));
+  }
+}
+
 async function executeTool(requestId, toolName, args) {
   const ctx = consumerContext();
   const tool = discovered.find((t) => t.name === toolName);
@@ -114,8 +130,7 @@ async function executeTool(requestId, toolName, args) {
     return;
   }
   try {
-    // executeTool takes the tool object from discovery plus args as a JSON string.
-    const result = await ctx.executeTool(tool, JSON.stringify(args || {}));
+    const result = await callExecute(ctx, tool, args || {});
     post('TOOL_RESULT', { requestId, result });
   } catch (err) {
     post('TOOL_RESULT', { requestId, error: (err && err.message) || String(err) });

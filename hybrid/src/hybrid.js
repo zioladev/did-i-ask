@@ -183,6 +183,10 @@ export function pickTool(tools, userText, host) {
   return exclusive(async () => {
     const names = tools.map((t) => t.name);
     if (names.length === 0) throw new Error('This page has no tools to pick from.');
+    // With one tool the enum has one value, so the constrained answer is forced and a model call
+    // would decide nothing (it took ~30 s on Nano to say the only possible word). Skip it and say
+    // so honestly: source 'only' means no model ran for this step.
+    if (names.length === 1) return { tool: names[0], raw: '', source: 'only', ms: 0 };
     await requireDevice();
     const model = modelFor(PRIVATE, 'pick:' + JSON.stringify(names), { type: 'string', enum: names });
     const t0 = performance.now();
@@ -315,7 +319,7 @@ function shown(v) {
   return JSON.stringify(t.length > 200 ? t.slice(0, 200) + '…' : t);
 }
 
-function criticPrompt(tool, userText, args, keys, provenance, reasonKey) {
+function criticPrompt(tool, userText, args, keys, provenance) {
   const props = (tool.inputSchema && tool.inputSchema.properties) || {};
   const decided = Object.keys(args).filter((k) => !keys.includes(k)).map((k) => `${k}=${shown(args[k])}`).join(', ');
   const checks = keys.map((k) => {
@@ -330,11 +334,19 @@ function criticPrompt(tool, userText, args, keys, provenance, reasonKey) {
     (decided ? `Already decided: ${decided}\n` : '') +
     `Fields to check:\n${checks}\n\n` +
     `For each field to check, answer "needed" if the user asked for it, or if the request can't be done correctly without it. ` +
-    `Otherwise answer "not_needed". Give a one-sentence reason in "${reasonKey}".`
+    `Otherwise answer "not_needed". Right after each answer, give a one-sentence reason about that same field in the key named after it with "_why" added (for example address_why).`
   );
 }
 
-// Returns { checked:[keys], verdicts:{key:'needed'|'not_needed'}, flagged:[keys], reason, raw,
+// A per-field reason key that can't collide with a field the tool already has.
+function whyKey(k, taken) {
+  let w = k + '_why';
+  while (taken.has(w)) w = '_' + w;
+  taken.add(w);
+  return w;
+}
+
+// Returns { checked:[keys], verdicts:{key:'needed'|'not_needed'}, flagged:[keys], reasons:{key:text}, reason, raw,
 // source, ms }. Throws if Nano is missing (DeviceUnavailable) or the answer can't be read
 // (code 'critic-unreadable'), so the panel can fail closed.
 export function critique(tool, userText, args, provenance) {
@@ -342,13 +354,20 @@ export function critique(tool, userText, args, provenance) {
     const keys = fieldsToCheck(tool, args);
     if (keys.length === 0) return { checked: [], verdicts: {}, flagged: [], reason: '', raw: '', source: null, ms: 0 };
     await requireDevice();
-    const reasonKey = keys.includes('reason') ? '_reason' : 'reason';
-    const properties = { [reasonKey]: { type: 'string', maxLength: 240 } };
-    for (const k of keys) properties[k] = { type: 'string', enum: ['needed', 'not_needed'] };
-    const constraint = { type: 'object', properties, required: [reasonKey, ...keys], additionalProperties: false };
+    // Each verdict is followed by its own reason, so the line under "Paused" explains the field
+    // that was flagged (one shared reason used to come first and talk about whichever field it liked).
+    const taken = new Set(Object.keys(args));
+    const why = {};
+    const properties = {};
+    for (const k of keys) {
+      why[k] = whyKey(k, taken);
+      properties[k] = { type: 'string', enum: ['needed', 'not_needed'] };
+      properties[why[k]] = { type: 'string', maxLength: 160 };
+    }
+    const constraint = { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
     const model = modelFor(PRIVATE, 'critic:' + JSON.stringify(constraint), constraint);
     const t0 = performance.now();
-    const result = await model.generateContent(criticPrompt(tool, userText, args, keys, provenance, reasonKey));
+    const result = await model.generateContent(criticPrompt(tool, userText, args, keys, provenance));
     const ms = Math.round(performance.now() - t0);
     const raw = result.response.text();
     let v = null;
@@ -367,11 +386,20 @@ export function critique(tool, userText, args, provenance) {
       err.code = 'critic-unreadable';
       throw err;
     }
+    const reasons = {};
+    for (const k of keys) {
+      const w = v && typeof v[why[k]] === 'string' ? v[why[k]].trim() : '';
+      if (w) reasons[k] = w;
+    }
+    const flagged = keys.filter((k) => verdicts[k] === 'not_needed');
+    // The card shows the reasons for what it paused on, or for everything when nothing was flagged.
+    const about = flagged.length ? flagged : keys;
     return {
       checked: keys,
       verdicts,
-      flagged: keys.filter((k) => verdicts[k] === 'not_needed'),
-      reason: (v && typeof v[reasonKey] === 'string') ? v[reasonKey] : '',
+      flagged,
+      reasons,
+      reason: about.map((k) => reasons[k]).filter(Boolean).join(' '),
       raw,
       source: result.response.inferenceSource,
       ms,

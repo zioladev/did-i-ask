@@ -56,7 +56,9 @@ asks Gemini Nano, through [Firebase AI Logic](https://firebase.google.com/docs/a
 `InferenceMode.ONLY_ON_DEVICE`, two small structured questions:
 
 1. **Which tool?** The page's tool names become an enum constraint, so the answer can only
-   be a real tool id. It's validated again before anything is shown.
+   be a real tool id. It's validated again before anything is shown. When the page has only
+   one tool, the enum would force the answer, so no model runs and the badge says
+   "the only one on this page" instead of claiming a pick.
 2. **With what arguments?** The chosen tool's `inputSchema` becomes the constraint. Skipped
    for tools that take none.
 
@@ -68,16 +70,20 @@ public options comparison below.
 
 The panel then shows a card: the tool, a badge for each step with the SDK's own
 `response.inferenceSource` and the time it took, and the arguments, which you can edit.
-**Nothing runs until you press Execute.** One tool per request, no chaining.
+**Nothing runs until you press Execute.** One tool per request, no chaining. The card says
+"sent" only after the page's `executeTool` returns; if the call fails it says "not sent".
 
 **Did I ask?** Before the card appears, a third private Nano call checks the draft. Required
 fields are needed by definition, so it looks at the optional fields that are present, with
 the field descriptions the page publishes and where each value came from, and answers
-`needed` or `not_needed` for each (structured output, so the answer can only be one of the
-two). Any `not_needed` field pauses the card:
+`needed` or `not_needed` for each, with a one-line reason per field (structured output, so
+each verdict can only be one of the two). Any `not_needed` field pauses the card, and the
+reason shown is the one for the field it paused on:
 
-- **Continue without my address** (or without whatever was flagged) drops those fields,
-  rechecks the corrected draft on device, and sends it once.
+- **Continue without my address** (or without whatever was flagged) drops those fields and
+  sends the draft once. If you didn't edit anything else, the check already judged every
+  remaining field `needed`, so those verdicts are reused rather than asking Nano again; an
+  edited draft is rechecked on device first.
 - **Keep it and send** is your override. An edited draft is rechecked first.
 - If the check can't finish, nothing is sent. **Check again** retries; **Send unchecked** is
   the override.

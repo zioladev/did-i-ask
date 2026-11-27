@@ -990,6 +990,14 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   badges.className = 'badges';
   const badge = (step, r) => {
     if (!r || !r.source) return;
+    if (r.source === 'only') {
+      // One tool on the page: nothing to choose, so no model ran for this step.
+      const b = document.createElement('span');
+      b.className = 'badge only';
+      b.textContent = `${step}: the only one on this page`;
+      badges.appendChild(b);
+      return;
+    }
     const b = document.createElement('span');
     b.className = 'badge ' + (r.source === 'on_device' ? 'device' : 'cloud');
     b.textContent = `${step}: ${sourceLabel(r.source)} · ${(r.ms / 1000).toFixed(1)} s`;
@@ -1062,6 +1070,8 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   let status = 'clean';
   let checkedJson = takesArgs ? null : '{}';
   let flagged = [];
+  let lastResult = null; // the last check's answer, kept so Continue can reuse its verdicts
+  let removed = [];      // fields Continue took off the draft, so the verdict can say so
 
   const fieldList = (keys) => keys.join(', ');
   function render(result, err, forJson) {
@@ -1093,11 +1103,21 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
       checkedJson = forJson;
       flagged = [];
       critic.className = 'critic clean';
-      criticTitle.textContent = result.checked.length
-        ? `Did I ask? Yes. ${fieldList(result.checked)} fits what you asked for.`
-        : 'Did I ask? Nothing optional in this draft, so there’s nothing extra to check.';
+      if (removed.length) {
+        // After Continue the verdict is about what was decided: the extra field is gone.
+        const autoGone = removed.filter((k) => prov[k]);
+        const gone = autoGone.length === removed.length && autoGone.length === 1
+          ? `Your ${prov[autoGone[0]]} is`
+          : `${fieldList(removed)} ${removed.length === 1 ? 'is' : 'are'}`;
+        criticTitle.textContent = `Did I ask? Yes, now. ${gone} off the order, and everything left is what you asked for.`;
+      } else {
+        criticTitle.textContent = result.checked.length
+          ? `Did I ask? Yes. Everything optional in this draft (${fieldList(result.checked)}) is what you asked for.`
+          : 'Did I ask? Nothing optional in this draft, so there’s nothing extra to check.';
+      }
       criticWhy.textContent = result.reason || '';
     }
+    if (result) lastResult = result;
     if (result && result.source) badge(badges.querySelector('.badge.check') ? 'recheck' : 'check', result);
     const last = badges.lastElementChild;
     if (result && result.source && last) last.classList.add('check');
@@ -1196,7 +1216,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
       if (s !== 'clean' || done) return;
       if (stale()) return api.retire('the page changed, so this pick no longer applies');
     }
-    send(a, 'EXECUTE', 'executed');
+    send(a, 'EXECUTE', '');
   });
 
   cont.addEventListener('click', async () => {
@@ -1205,13 +1225,36 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     const a = readArgs();
     if (!a) return;
     const dropped = flagged.slice();
+    const unedited = JSON.stringify(a) === checkedJson;
     for (const k of dropped) delete a[k];
     setArgs(a);
+    removed = dropped;
+    showRemoved(dropped);
     state.trace.push('CONTINUE WITHOUT ' + dropped.join(', '));
+    if (unedited && lastResult) {
+      // Nothing else changed since the on-device check, and it already judged every field that's
+      // left as needed. Taking fields away can't make those unneeded, so its verdicts still hold:
+      // reuse them instead of a second ~30 s Nano call. An edited draft still gets a full recheck.
+      const left = lastResult.checked.filter((k) => !dropped.includes(k));
+      const reasons = lastResult.reasons || {};
+      const goneWhy = dropped.map((k) => reasons[k]).filter(Boolean).join(' ');
+      render({
+        checked: left,
+        verdicts: Object.fromEntries(left.map((k) => [k, lastResult.verdicts[k]])),
+        flagged: [],
+        reasons,
+        reason: goneWhy || left.map((k) => reasons[k]).filter(Boolean).join(' '),
+        source: null,
+        ms: 0,
+      }, null, JSON.stringify(a));
+      state.trace.push('CHECK reused the on-device verdicts for ' + (left.join(', ') || '(nothing left to check)'));
+      if (stale()) return api.retire('the page changed, so this pick no longer applies');
+      return send(a, 'EXECUTE CORRECTED', 'without ' + dropped.join(', '));
+    }
     const s = await recheck(a);
     if (s !== 'clean' || done) return;
     if (stale()) return api.retire('the page changed, so this pick no longer applies');
-    send(a, 'EXECUTE CORRECTED', 'sent without ' + dropped.join(', ') + ', after a recheck');
+    send(a, 'EXECUTE CORRECTED', 'without ' + dropped.join(', ') + ', after a recheck');
   });
 
   keep.addEventListener('click', async () => {
@@ -1219,19 +1262,33 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     if (stale()) return api.retire('the page changed, so this pick no longer applies');
     const a = readArgs();
     if (!a) return;
-    if (status === 'error') return send(a, 'EXECUTE UNCHECKED', 'sent without the check, your call');
+    if (status === 'error') return send(a, 'EXECUTE UNCHECKED', 'without the check, your call');
     // An edited draft gets checked again first; an unchanged one is your override.
     if (JSON.stringify(a) !== checkedJson) {
       const s = await recheck(a);
       if (s !== 'clean' || done) return;
       if (stale()) return api.retire('the page changed, so this pick no longer applies');
-      return send(a, 'EXECUTE', 'executed');
+      return send(a, 'EXECUTE', '');
     }
-    send(a, 'EXECUTE OVERRIDE', 'sent with ' + fieldList(flagged) + ', your call');
+    send(a, 'EXECUTE OVERRIDE', 'with ' + fieldList(flagged) + ', your call');
   });
 
-  async function send(callArgs, label, why) {
-    api.retire(why);
+  // Shows what Continue took off, in place of the "Autofilled" line.
+  function showRemoved(keys) {
+    if (!keys.length) return;
+    from.textContent = 'Removed: ';
+    keys.forEach((k, i) => {
+      const b = document.createElement('b');
+      b.textContent = k;
+      from.append(i ? ', ' : '', b, prov[k] ? ` (your ${prov[k]})` : '');
+    });
+    from.hidden = false;
+  }
+
+  // `how` describes the send ("without address"). The note says "sent" only once the page's
+  // executeTool has actually resolved; a throw means nothing reached the shop's tool.
+  async function send(callArgs, label, how) {
+    api.retire('sending' + (how ? ' ' + how : '') + '…');
     card.classList.remove('retired');
     card.classList.add('ran');
     setBusy(true);
@@ -1246,9 +1303,14 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
         resultText = textFromResult(result);
         isErr = resultIsError(result);
       }
+      note.textContent = isErr
+        ? 'sent' + (how ? ' ' + how : '') + ', and the page answered with an error'
+        : 'sent' + (how ? ' ' + how : '');
     } catch (err) {
       resultText = `Error: ${err.message || String(err)}`;
       isErr = true;
+      note.textContent = 'not sent: the call failed (the error is below)';
+      card.classList.add('failed');
     } finally {
       setBusy(false);
     }

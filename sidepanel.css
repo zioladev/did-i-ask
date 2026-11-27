@@ -368,6 +368,7 @@ body {
 }
 .badge.device { color: var(--ok); border-color: var(--ok); }
 .badge.cloud { color: var(--accent); border-color: var(--accent-dim); }
+.badge.only { color: var(--text-dim); border-color: var(--text-faint); }
 .pick-desc { color: var(--text-dim); font-size: 11.5px; margin-bottom: 6px; }
 .pick-args {
   width: 100%;
@@ -405,6 +406,7 @@ body {
 .critic.flagged { border-color: #e7b65f; }
 .critic.flagged .critic-title { color: #e7b65f; }
 .critic.error { border-color: var(--danger); }
+.tool.pick.failed .pick-note { color: var(--danger); }
 .critic.error .critic-title { color: var(--danger); }
 .pick-actions { flex-wrap: wrap; }
 .tool.public { border-color: var(--border); }
