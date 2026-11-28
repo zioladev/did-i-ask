@@ -1205,6 +1205,17 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   const from = document.createElement('div');
   from.className = 'pick-from';
   const prov = ctx.provenance || {};
+  // A draft value equal to their saved address is theirs, however it reached the draft, so it
+  // is named as their saved home address and never as a bare field name.
+  const savedAddr = (state.homeAddress || '').trim().toLowerCase();
+  if (savedAddr) {
+    for (const [k, v] of Object.entries(args || {})) {
+      if (!prov[k] && typeof v === 'string' && v.trim().toLowerCase() === savedAddr && !statedIn(v, ctx.userText || '')) {
+        prov[k] = 'saved home address';
+        state.trace.push(`PROVENANCE ${k}: equals the saved home address (not added by autofill)`);
+      }
+    }
+  }
   function renderFrom() {
     const provKeys = Object.keys(prov);
     from.textContent = '';
@@ -1262,6 +1273,8 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
   let removed = [];      // fields Continue took off the draft, so the verdict can say so
 
   const fieldList = (keys) => keys.join(', ');
+  // For sentences: "address", "name and address", "item, name and address".
+  const fieldWords = (keys) => (keys.length < 2 ? keys.join('') : `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}`);
 
   // Words that would credit the user with a value they never typed. Nano's reason is only shown
   // for an autofilled field if it says none of this; the rest of the line is written here, from
@@ -1319,7 +1332,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
       const autofilled = flagged.filter((k) => prov[k]);
       criticTitle.textContent = autofilled.length
         ? `Did I ask? Paused. Your ${prov[autofilled[0]]} was added, and you didn’t ask to send it.`
-        : `Did I ask? Paused. You didn’t ask to send: ${fieldList(flagged)}.`;
+        : `Did I ask? Paused. The agent added the ${fieldWords(flagged)}, and you didn’t ask to send ${flagged.length === 1 ? 'it' : 'them'}.`;
       criticWhy.textContent = whyLine(result, flagged);
     } else {
       status = 'clean';
@@ -1336,7 +1349,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
         const autoGone = removed.filter((k) => prov[k]);
         const gone = autoGone.length === removed.length && autoGone.length === 1
           ? `Your ${prov[autoGone[0]]} is`
-          : `${fieldList(removed)} ${removed.length === 1 ? 'is' : 'are'}`;
+          : `The ${fieldWords(removed)} the agent added ${removed.length === 1 ? 'is' : 'are'}`;
         criticTitle.textContent = keptAuto.length
           ? `Did I ask? Yes, now. ${gone} off the order.${keptAutoText}`
           : `Did I ask? Yes, now. ${gone} off the order, and everything left is what you asked for.`;
@@ -1600,7 +1613,7 @@ function appendPickCard(tool, args, pick, fill, gen, ctx) {
     keys.forEach((k, i) => {
       const b = document.createElement('b');
       b.textContent = k;
-      from.append(i ? ', ' : '', b, prov[k] ? ` (your ${prov[k]})` : '');
+      from.append(i ? ', ' : '', b, prov[k] ? ` (your ${prov[k]})` : ' (the agent added it)');
     });
     from.hidden = false;
   }
