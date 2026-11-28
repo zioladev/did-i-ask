@@ -10,6 +10,13 @@
 // To run your own project instead, or to use the cloud side of Compare options, paste your
 // config and an App Check debug token under On-device setup in the panel.
 //
-// Fill in from Firebase console → Project settings → Your apps → Web app → SDK setup and
-// configuration → Config. Leave as null to require setup in the panel.
-export const PUBLIC_FIREBASE_CONFIG = null;
+// From Firebase console → Project settings → Your apps → Web app → SDK setup and
+// configuration → Config. Set it to null to require setup in the panel instead.
+export const PUBLIC_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyD3p9LEPGLtjFM-MDQli6jhDoUYlvAQ1GQ',
+  authDomain: 'refaktor-hybrid.firebaseapp.com',
+  projectId: 'refaktor-hybrid',
+  storageBucket: 'refaktor-hybrid.firebasestorage.app',
+  messagingSenderId: '913635580752',
+  appId: '1:913635580752:web:467da15c40f3b1c828ea55'
+};
