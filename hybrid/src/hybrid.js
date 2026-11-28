@@ -12,8 +12,10 @@
 //   3. critique:  "Did I ask?" Checks the draft's optional fields against the request
 //                 before anything is sent. Also ONLY_ON_DEVICE: it reads the user's words.
 //   4. deviceCheck: one tiny prompt, for the Night-1 gate test.
-// PREFER_ON_DEVICE is used for one public, fixed prompt only: compareOptions(), which reads
-// nothing but the text the page itself publishes, so it may fall back to the cloud.
+// One public, fixed prompt may leave the device: compareOptions(), which reads nothing but
+// the tool text a page publishes. Its route is decided inside compareOptions() (see there):
+// PREFER_IN_CLOUD on a host whose published text is known public, when cloud is set up;
+// otherwise ONLY_ON_DEVICE. The three calls above never change mode.
 // Nothing here executes a tool. The panel shows the pick and a human presses Execute.
 
 import { initializeApp } from 'firebase/app';
@@ -116,6 +118,15 @@ export function cloudReady() {
 
 export const PRIVATE = InferenceMode.ONLY_ON_DEVICE;
 export const PUBLIC = InferenceMode.PREFER_ON_DEVICE;
+export const CLOUD_FIRST = InferenceMode.PREFER_IN_CLOUD;
+
+// Hosts whose published tool text we vouch for as public: the demo shop, which has no sign-in
+// and nothing personal in its descriptions. A signed-in page can put personal details in a tool
+// description, so every other page compares on device only. file:// pages stay local too.
+export const PUBLIC_COMPARE_HOSTS = ['pizza.ziola.dev'];
+export function cloudCompareAllowed(host) {
+  return cloud && PUBLIC_COMPARE_HOSTS.includes(String(host || '').toLowerCase());
+}
 
 // One GenerativeModel per (mode, constraint). Each has its own on-device adapter, so the
 // SDK's destroy-the-previous-session behaviour only applies within one model; the run
@@ -438,11 +449,13 @@ export function critique(tool, userText, args, provenance) {
 }
 
 // ── public: compare the page's checkout options ─────────────────────────────
-// The prompt is built only from the tool text the page publishes to every visitor, never
-// from the user's words or profile, so PREFER_ON_DEVICE (cloud fallback allowed) fits.
-// inferenceSource says honestly where it ran.
-// Without the full setup there is no App Check token, so a cloud fallback would only be
-// refused by the project. Then it runs only where Nano can take it, and says so otherwise.
+// The prompt is built only from the host name and the tool names and descriptions the page
+// publishes to every visitor, never from the user's words or profile. Where it may go:
+//   - cloud set up (a debug token) and a vouched-public host: PREFER_IN_CLOUD. The SDK tries
+//     the cloud first. On a network-type error it falls back to Nano if Nano is ready (the
+//     result then says fellBack); any other error is raised as CloudCompareFailed.
+//   - anything else: ONLY_ON_DEVICE. Without Nano it refuses and sends nothing.
+// inferenceSource from the SDK says where the answer was actually produced.
 export class NeedsCloudSetup extends Error {
   constructor() {
     super(
@@ -453,21 +466,55 @@ export class NeedsCloudSetup extends Error {
   }
 }
 
+// Cloud is set up, but this page isn't one whose tool text we vouch for, and Nano can't run here.
+export class NotVouchedPublic extends Error {
+  constructor(host) {
+    super(
+      `Compare options only goes to the cloud for the demo shop, whose tool text is known to be ` +
+      `public. ${host || 'This page'} isn't one of those, and Gemini Nano isn't available here, ` +
+      `so nothing was sent.`,
+    );
+    this.code = 'not-vouched-public';
+  }
+}
+
+// The cloud call was attempted and failed without a fallback answer.
+export class CloudCompareFailed extends Error {
+  constructor(cause) {
+    super('The cloud call failed and nothing answered on this device: ' + ((cause && cause.message) || cause));
+    this.code = 'cloud-compare-failed';
+    this.cause = cause;
+  }
+}
+
 export function compareOptions(tools, host) {
   return exclusive(async () => {
     if (!tools || tools.length === 0) throw new Error('This page has no tools to read options from.');
-    if (!cloud && (await deviceAvailability()) !== 'available') throw new NeedsCloudSetup();
+    const cloudFirst = cloudCompareAllowed(host);
+    if (!cloudFirst && (await deviceAvailability()) !== 'available') {
+      throw cloud ? new NotVouchedPublic(host) : new NeedsCloudSetup();
+    }
     const list = tools.map((t) => `- ${t.name}: ${(t.description || '').replace(/\s+/g, ' ').trim()}`).join('\n');
-    const model = modelFor(PUBLIC, 'compare', null, {});
+    const model = cloudFirst ? modelFor(CLOUD_FIRST, 'compare', null, {}) : modelFor(PRIVATE, 'compare', null);
     const t0 = performance.now();
-    const result = await model.generateContent(
-      `Here is what the web page${host ? ` ${host}` : ''} publishes about its tools:\n${list}\n\n` +
-      `In two short lines, compare the checkout options it describes (for example pickup and delivery): ` +
-      `what each costs and how long it takes. Use only what the page says. If it lists no options, say so in one line.`,
-    );
+    let result;
+    try {
+      result = await model.generateContent(
+        `Here is what the web page${host ? ` ${host}` : ''} publishes about its tools:\n${list}\n\n` +
+        `In two short lines, compare the checkout options it describes (for example pickup and delivery): ` +
+        `what each costs and how long it takes. Use only what the page says. If it lists no options, say so in one line.`,
+      );
+    } catch (err) {
+      if (cloudFirst) throw new CloudCompareFailed(err);
+      throw err;
+    }
+    const source = result.response.inferenceSource;
     return {
       text: result.response.text().trim(),
-      source: result.response.inferenceSource,
+      source,
+      route: cloudFirst ? 'cloud-first' : 'device-only',
+      // In PREFER_IN_CLOUD an on-device answer only comes after the cloud call failed.
+      fellBack: cloudFirst && source === 'on_device',
       ms: Math.round(performance.now() - t0),
     };
   });

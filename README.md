@@ -65,8 +65,8 @@ asks Gemini Nano, through [Firebase AI Logic](https://firebase.google.com/docs/a
 **Your words stay on this machine.** Every call that carries your request is a private
 model with no cloud config. In firebase 13.4.0, `ONLY_ON_DEVICE` never calls the cloud, and
 the App Check token is only fetched inside a cloud call. On a machine without Nano the panel
-says so and sends nothing; it never reroutes. `PREFER_ON_DEVICE` is used only for the fixed,
-public options comparison below.
+says so and sends nothing; it never reroutes. Only the fixed, public options comparison below
+can reach the cloud.
 
 The panel then shows a card: the tool, a badge for each step with the SDK's own
 `response.inferenceSource` and the time it took, and the arguments, which you can edit.
@@ -112,9 +112,22 @@ card says which fields were autofilled. The shop refuses a delivery without an a
 one would, so a dropped address can never turn into an addressless delivery.
 
 **Compare options** (footer) is the one public prompt. It's built only from the tool text
-the page publishes to every visitor, never from your words or your address, so it runs
-`PREFER_ON_DEVICE`: on device where Nano is ready, otherwise in the cloud, and the badge says
-which.
+the page publishes to every visitor, never from your words or your address. Where it runs is
+decided in one place, `compareOptions()` in `hybrid/src/hybrid.js`:
+
+| Request | Data it carries | Mode |
+| --- | --- | --- |
+| Pick the tool | your words | `ONLY_ON_DEVICE` |
+| Fill the arguments | your words, saved details | `ONLY_ON_DEVICE` |
+| Did I ask? check | your words, the draft | `ONLY_ON_DEVICE` |
+| Compare options, demo shop, your own project set up | the shop's published tool text | `PREFER_IN_CLOUD` |
+| Compare options, any other case | the page's published tool text | `ONLY_ON_DEVICE`, or nothing sent |
+
+Cloud-first applies only to the demo shop's host (`pizza.ziola.dev`), whose tool text is
+known to be public, and only when your own Firebase config and App Check debug token are saved.
+The badge shows the SDK's real `inferenceSource`. If the cloud call fails with an error the SDK
+falls back on, and Nano is ready, Nano answers and the card says the cloud failed. Any other
+cloud failure is shown as an error, and nothing answers on device.
 
 **Run lock.** From the moment a pick, an Execute, a model download or the gate check starts
 until it settles, every control that could start another run is disabled, Enter is ignored,
@@ -129,8 +142,8 @@ reachable from the side panel and runs one tiny private prompt, showing `inferen
 web config (`firebase-public-config.js`). A web config names a project; it isn't a secret, and
 every Firebase web app ships one. The SDK requires it even on device. No App Check debug token
 is in this repo. Without one, App Check is never initialized, and nothing needs it: an
-`ONLY_ON_DEVICE` call never reaches the network. Without a token, Compare options runs only
-where Nano can take it, and otherwise says the cloud side needs your own project.
+`ONLY_ON_DEVICE` call never reaches the network. Without your own project, Compare options runs
+only where Nano can take it, and otherwise says the cloud side needs your own project.
 
 Your own setup lives in the panel's **On-device setup** strip: your `firebaseConfig` block and,
 for the cloud side, an App Check debug token, saved with `chrome.storage.local` only. `hybrid/` holds the source
@@ -174,15 +187,19 @@ that nothing was sent. That's the design: Refraktor never reroutes your words to
 
 ### 2. Full hybrid comparison, your own Firebase project
 
-To see Compare options fall back to the cloud on a machine without Nano:
+To see one session route by data: your words on device, the shop's public text in the cloud.
 
 1. In the [Firebase console](https://console.firebase.google.com/), create a project and
    add a Web app. Copy its `firebaseConfig`.
 2. **AI Logic → Get started → Gemini Developer API.**
 3. **App Check → Apps →** register the web app, then **Manage debug tokens → Add**. Copy it.
-4. In the panel, open **On-device setup**, paste the config and the debug token, and **Save**.
+4. In the panel, open **On-device setup**, paste the config **and** the debug token, and
+   **Save**. Both are needed: a token alone is ignored on the built-in public config.
+5. On https://pizza.ziola.dev, place a pickup order (badges say `on device`), press
+   **Compare options** (badge says `cloud`), then place another order (`on device` again).
 
-Every step that reads your words stays `ONLY_ON_DEVICE` either way.
+Every step that reads your words stays `ONLY_ON_DEVICE` either way. On any other page,
+Compare options stays on device.
 
 ## Install (unpacked)
 

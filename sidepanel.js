@@ -870,8 +870,10 @@ function renderHybridState() {
       ? `ready · ${H.readyProject()}`
       : `ready · on device only${state.usingPublicConfig ? '' : ' · ' + H.readyProject()}`;
   els.hybridState.title = ok && !H.cloudReady()
-    ? 'Every step that reads your words runs on this device. Compare options needs your own Firebase project and debug token only where Nano is missing.'
-    : '';
+    ? 'Every step that reads your words runs on this device. Compare options also runs on this device; with your own Firebase project and debug token it goes to the cloud for the demo shop.'
+    : ok
+      ? 'Every step that reads your words runs on this device. Compare options goes to the cloud first for the demo shop, whose tool text is public; other pages stay on this device.'
+      : '';
   els.hybridState.classList.toggle('ok', ok);
   if (!ok && state.mode === 'hybrid') els.hybridSetup.open = true;
 }
@@ -1081,13 +1083,19 @@ async function onCompare() {
   try {
     const r = await H.compareOptions(state.tools.slice(), state.host);
     thinking.remove();
-    state.trace.push(`COMPARE via ${r.source} in ${r.ms} ms: ${r.text}`);
+    state.trace.push(`COMPARE route=${r.route} via ${r.source}${r.fellBack ? ' (cloud failed, SDK fell back to Nano)' : ''} in ${r.ms} ms: ${r.text}`);
     appendPublicCard(r);
   } catch (err) {
     thinking.remove();
     if (err && err.code === 'needs-cloud-setup') {
       appendPrivacyNote(err.message);
       state.trace.push('COMPARE NEEDS CLOUD SETUP: no debug token, and Nano is not available here');
+    } else if (err && err.code === 'not-vouched-public') {
+      appendPrivacyNote(err.message);
+      state.trace.push('COMPARE STAYED LOCAL: ' + (state.host || 'this page') + ' is not a vouched-public host, and Nano is not available here');
+    } else if (err && err.code === 'cloud-compare-failed') {
+      appendError('Compare options: ' + err.message);
+      state.trace.push('COMPARE CLOUD FAILED (no fallback): ' + err.message);
     } else {
       appendError('Compare options: ' + (err.message || err));
       state.trace.push('COMPARE ERROR: ' + (err.message || err));
@@ -1112,7 +1120,12 @@ function appendPublicCard(r) {
   badges.appendChild(b);
   const why = document.createElement('div');
   why.className = 'pick-desc';
-  why.textContent = 'Built only from the text this page publishes to every visitor, so it may use the cloud.';
+  // Says where it actually ran, from the SDK's inferenceSource, and why it was allowed there.
+  why.textContent = r.source === 'in_cloud'
+    ? 'Built only from the text this shop publishes to every visitor, so it ran in the cloud. Nothing you typed went with it.'
+    : r.fellBack
+      ? 'The cloud call failed, so Gemini Nano answered on this device instead. Built only from the text this shop publishes.'
+      : 'Built only from the text this page publishes to every visitor. It ran on this device.';
   const body = document.createElement('div');
   body.className = 'public-text';
   body.textContent = r.text;
