@@ -1,4 +1,4 @@
-/* Refraktor side panel — its own clean dark theme (intentionally not any
+/* Did I Ask? side panel — its own clean dark theme (intentionally not any
    one site's aesthetic; this is a general-purpose tool). */
 
 :root {
@@ -117,12 +117,17 @@ body {
 /* ── Messages ── */
 .messages {
   flex: 1 1 auto;
+  min-height: 0;            /* lets the list, not the page, take the overflow */
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
+/* Cards keep their full height; the list scrolls instead of squeezing them
+   (.tool has overflow: hidden, which otherwise lets a flex item shrink to a stub). */
+.messages > * { flex-shrink: 0; }
 .empty {
   margin: auto;
   text-align: center;
@@ -191,6 +196,10 @@ body {
 }
 
 .thinking { color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+.stages { font-family: var(--mono); font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+.stage.done { color: var(--ok); }
+.stage.running { color: var(--text-dim); }
+.stage.running::after { content: "▋"; animation: blink 1s steps(2) infinite; margin-left: 4px; }
 .thinking::after { content: "▋"; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
@@ -278,3 +287,148 @@ body {
   cursor: pointer;
 }
 .ghost:hover { color: var(--text); border-color: var(--accent-dim); }
+
+/* ── On-device first mode ── */
+[hidden] { display: none !important; }
+
+.hybrid-setup {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+  font-size: 12px;
+}
+.hybrid-setup summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  color: var(--text-dim);
+  list-style: none;
+}
+.hybrid-setup summary::-webkit-details-marker { display: none; }
+.hybrid-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 12px;
+}
+.hybrid-body label { color: var(--text-dim); font-size: 11px; }
+.hybrid-body textarea,
+.hybrid-body input {
+  width: 100%;
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  resize: vertical;
+}
+.hybrid-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.hybrid-device { color: var(--text-dim); }
+.hybrid-device b { color: var(--text); font-weight: 500; }
+.hybrid-hint { margin: 0; color: var(--text-faint); font-size: 10.5px; }
+.hybrid-body button,
+.pick-actions button {
+  background: var(--accent-dim);
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.hybrid-body button.ghost,
+.pick-actions button.ghost {
+  background: transparent;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+}
+.hybrid-body button:disabled,
+.pick-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.hybrid-body progress { width: 100%; }
+
+.pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 60%;
+}
+.pill.ok { color: var(--ok); border-color: var(--ok); }
+
+.tool.pick { border-color: var(--accent-dim); }
+.tool.pick.retired { opacity: 0.55; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.badge {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.badge.device { color: var(--ok); border-color: var(--ok); }
+.badge.cloud { color: var(--accent); border-color: var(--accent-dim); }
+.pick-desc { color: var(--text-dim); font-size: 11.5px; margin-bottom: 6px; }
+.pick-args {
+  width: 100%;
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  resize: vertical;
+}
+.pick-note { color: var(--text-faint); font-size: 11px; min-height: 0; margin: 4px 0; }
+.pick-note:empty { display: none; }
+.pick-actions { display: flex; gap: 8px; margin-top: 6px; }
+.msg.privacy .bubble { border: 1px solid var(--ok); color: var(--ok); background: transparent; white-space: pre-wrap; }
+.msg.agent .bubble, .msg.error .bubble { white-space: pre-wrap; }
+
+/* ── Did I ask? ── */
+.ghost.compare { width: auto; padding: 0 9px; font-size: 11px; }
+.pick-from { color: var(--text-faint); font-size: 10.5px; margin: 4px 0 0; }
+.pick-from b { color: var(--text-dim); font-weight: 500; }
+.critic {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.critic .critic-title { font-weight: 600; margin-bottom: 2px; }
+.critic .critic-why { color: var(--text-dim); font-size: 11.5px; }
+.critic.clean { border-color: var(--ok); }
+.critic.clean .critic-title { color: var(--ok); }
+.critic.flagged { border-color: #e7b65f; }
+.critic.flagged .critic-title { color: #e7b65f; }
+.critic.error { border-color: var(--danger); }
+.tool.pick.failed .pick-note { color: var(--danger); }
+.tool.pick.nofit .tool-head .name { color: var(--text-dim); }
+.pick-actions.choices { margin-bottom: 4px; }
+/* .ghost elsewhere is a 32px icon button; in a card it sizes to its words. */
+.pick-actions button.ghost { width: auto; flex: none; font-size: 12px; }
+.pick-actions button { font-size: 12px; line-height: 1.3; }
+.pick-actions button.choice {
+  min-width: 88px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--accent-dim);
+  padding: 6px 14px;
+}
+.pick-actions button.choice:hover { background: var(--accent-dim); color: #fff; }
+.critic.error .critic-title { color: var(--danger); }
+.pick-actions { flex-wrap: wrap; }
+.tool.public { border-color: var(--border); }
+.tool.public .public-text { white-space: pre-wrap; font-size: 12px; margin-top: 4px; }

@@ -7,7 +7,10 @@
 // chrome.* APIs, so it talks to the extension only through window.postMessage, which
 // content.js (isolated world) forwards onward.
 
-const MSG_PREFIX = 'webmcp-agent';
+// The channel is versioned. A page keeps an older bridge alive in its main world after the
+// extension is reloaded (until the tab itself reloads), and that old bridge would otherwise keep
+// answering the new panel's commands with its old code. A new channel name leaves it deaf to them.
+const MSG_PREFIX = 'webmcp-agent-2';
 
 // WebMCP exposes more than one consumer surface depending on which Chrome flag is on:
 //   • document.modelContext          — production imperative API: getTools()/executeTool()
@@ -103,6 +106,31 @@ async function discover() {
   }
 }
 
+// executeTool's second argument changed shape across Chrome builds: newer document.modelContext
+// wants the args as an object (a string throws "parameter 2 is not of type 'object'"), while the
+// testing surface and older builds take a JSON string. A string parameter would quietly turn an
+// object into "[object Object]" instead of throwing, so the testing surface gets the string first;
+// every other surface gets the object first and falls back to the string only on a TypeError.
+async function callExecute(ctx, tool, args) {
+  const testing = typeof navigator !== 'undefined' && ctx === navigator.modelContextTesting;
+  if (testing) return await ctx.executeTool(tool, JSON.stringify(args));
+  let first;
+  try {
+    return await ctx.executeTool(tool, args);
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err;
+    first = err;
+  }
+  try {
+    return await ctx.executeTool(tool, JSON.stringify(args));
+  } catch (err) {
+    // Both shapes failed: report both, so the first (object) error isn't hidden by the fallback's.
+    throw new Error(
+      `as an object: ${(first && first.message) || first} | as a JSON string: ${(err && err.message) || err}`,
+    );
+  }
+}
+
 async function executeTool(requestId, toolName, args) {
   const ctx = consumerContext();
   const tool = discovered.find((t) => t.name === toolName);
@@ -114,8 +142,7 @@ async function executeTool(requestId, toolName, args) {
     return;
   }
   try {
-    // executeTool takes the tool object from discovery plus args as a JSON string.
-    const result = await ctx.executeTool(tool, JSON.stringify(args || {}));
+    const result = await callExecute(ctx, tool, args || {});
     post('TOOL_RESULT', { requestId, result });
   } catch (err) {
     post('TOOL_RESULT', { requestId, error: (err && err.message) || String(err) });
@@ -140,10 +167,10 @@ function onVisible() {
 // lifetime (e.g. the service worker restarted and lost its injected-tab set). Register
 // the page listeners exactly once; a redundant re-injection just routes a fresh discovery
 // through the already-live instance so the listeners and `discovered` cache stay in sync.
-if (window.__webmcpAgentBridgeLoaded) {
+if (window.__webmcpAgentBridge2Loaded) {
   window.postMessage({ direction: `${MSG_PREFIX}-command`, type: 'DISCOVER' }, '*');
 } else {
-  window.__webmcpAgentBridgeLoaded = true;
+  window.__webmcpAgentBridge2Loaded = true;
   window.addEventListener('message', onCommand);
   document.addEventListener('visibilitychange', onVisible);
   discover();

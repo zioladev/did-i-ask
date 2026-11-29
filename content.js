@@ -2,7 +2,7 @@
 // Relay between bridge.js (page / MAIN world, via postMessage) and the extension
 // (service worker + side panel, via chrome.runtime).
 
-const MSG_PREFIX = 'webmcp-agent';
+const MSG_PREFIX = 'webmcp-agent-2'; // must match bridge.js (versioned so a stale bridge stays out)
 
 // ── Page (bridge.js) → Extension ──
 function pageToExtension(event) {

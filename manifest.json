@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Refraktor",
-  "version": "1.0.0",
-  "description": "An autonomous agent that discovers and invokes a website's WebMCP tools to complete tasks on your behalf.",
+  "name": "Did I Ask?",
+  "short_name": "Did I Ask?",
+  "version": "1.1.0",
+  "description": "Checks an agent's WebMCP tool call against what you actually asked for, on device with Gemini Nano, before anything is sent.",
   "minimum_chrome_version": "146",
   "permissions": [
     "sidePanel",
@@ -10,14 +11,21 @@
     "activeTab",
     "scripting"
   ],
-  "optional_host_permissions": ["<all_urls>"],
+  "host_permissions": [
+    "https://firebasevertexai.googleapis.com/*",
+    "https://content-firebaseappcheck.googleapis.com/*",
+    "https://pizza.ziola.dev/*"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
   "action": {
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",
       "128": "icons/icon-128.png"
     },
-    "default_title": "Refraktor"
+    "default_title": "Did I Ask?"
   },
   "icons": {
     "16": "icons/icon-16.png",

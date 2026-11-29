@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Refraktor</title>
+    <title>Did I Ask?</title>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">Refraktor</div>
+      <div class="brand">Did I Ask?</div>
       <div class="status" id="status">
         <span class="dot" id="status-dot"></span>
         <span id="status-text">Looking for tools…</span>
@@ -32,6 +32,36 @@
       </div>
     </main>
 
+    <details id="hybrid-setup" class="hybrid-setup">
+      <summary>
+        <span>On-device setup</span>
+        <span id="hybrid-state" class="pill">not saved</span>
+      </summary>
+      <div class="hybrid-body">
+        <label for="hybrid-config">Your own Firebase config (optional; paste the whole <code>firebaseConfig</code> block). Without it, the built-in public config runs everything on device.</label>
+        <textarea id="hybrid-config" rows="5" spellcheck="false" placeholder="const firebaseConfig = { apiKey: ..., projectId: ..., appId: ... };"></textarea>
+        <label for="hybrid-token">App Check debug token (optional: only the cloud side of Compare options needs it, and only with your own config above)</label>
+        <input id="hybrid-token" type="password" spellcheck="false" placeholder="the debug token registered for this web app" />
+        <div class="hybrid-row">
+          <button id="hybrid-save" type="button">Save</button>
+          <button id="hybrid-clear" type="button" class="ghost">Clear</button>
+        </div>
+        <label for="home-address">Saved home address (optional, for the Did I ask? demo)</label>
+        <input id="home-address" type="text" spellcheck="false" placeholder="e.g. 12 Example St, Detroit" />
+        <p class="hybrid-hint">The panel fills this into any tool field named address, the way an eager agent would. The on-device Did I ask? check then decides whether it should go.</p>
+        <div class="hybrid-row">
+          <span class="hybrid-device">Gemini Nano: <b id="device-state">checking…</b></span>
+          <button id="device-download" type="button" class="ghost">Download model</button>
+        </div>
+        <div class="hybrid-row">
+          <span class="hybrid-device">Night-1 gate</span>
+          <button id="gate-check" type="button" class="ghost">Run on-device check</button>
+        </div>
+        <progress id="device-progress" max="1" value="0" hidden></progress>
+        <p class="hybrid-hint">Saved with chrome.storage.local in this browser only.</p>
+      </div>
+    </details>
+
     <form id="composer" class="composer" autocomplete="off">
       <textarea
         id="input"
@@ -42,6 +72,10 @@
     </form>
 
     <footer class="footer">
+      <select id="mode" class="model" title="How the panel chooses a tool">
+        <option value="hybrid">On device</option>
+        <option value="gemini">Gemini key</option>
+      </select>
       <select id="model" class="model" title="Gemini model">
         <option value="gemini-2.5-pro">2.5 Pro</option>
         <option value="gemini-2.5-flash">2.5 Flash</option>
@@ -53,6 +87,7 @@
         placeholder="Gemini API key (stored locally)"
         spellcheck="false"
       />
+      <button id="compare" class="ghost compare" type="button" title="Compare this page's checkout options. Reads only the page's own published tool text. Goes to the cloud only for the demo shop, and only with your own Firebase project set up." hidden>Compare options</button>
       <button id="autoscan" class="ghost" title="Automatic scanning: off — click to scan every site automatically" aria-label="Toggle automatic scanning">◎</button>
       <button id="copy" class="ghost" title="Copy transcript (tool calls, args, results)" aria-label="Copy transcript">⧉</button>
       <button id="refresh" class="ghost" title="Re-scan this page for tools" aria-label="Refresh tools">↻</button>

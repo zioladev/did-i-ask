@@ -123,6 +123,18 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
+// The demo shop's origin is a manifest host permission, so its page can be scanned without
+// a toolbar click. Any other page still needs the click or the optional all-sites grant.
+async function hasHostAccess(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab || !tab.url || !/^https:/.test(tab.url)) return false;
+    return await chrome.permissions.contains({ origins: [new URL(tab.url).origin + '/*'] });
+  } catch {
+    return false;
+  }
+}
+
 // Ask a tab to (re)discover, used by the panel's refresh + tab-sync. Unlike the action
 // click there's no fresh activeTab grant here, so we can only inject when ambient is on.
 function scan(tabId) {
@@ -130,7 +142,9 @@ function scan(tabId) {
     // No content script yet. Inject if we have access — check the permission directly,
     // since the `ambient` flag can lag a just-granted <all_urls> by a tick (which would
     // otherwise drop the scan of the page you're already on right after enabling).
-    const canInject = ambient || (await chrome.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false));
+    const canInject = ambient ||
+      (await chrome.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false)) ||
+      (await hasHostAccess(tabId));
     if (canInject) injectInto(tabId).catch((err) => reportInjectError(tabId, err));
     else toPanel({ type: 'NEEDS_ACTIVATION', tabId });
   });
