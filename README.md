@@ -213,7 +213,7 @@ Compare options stays on device.
 3. `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick the
    unzipped folder (the one that contains `manifest.json`).
 4. Click the toolbar icon to open the side panel. Clicking the icon also scans the
-   current page. Paste a **Gemini API key** (stored locally with `chrome.storage`, sent
+   current page. Optional, for legacy Gemini key mode: paste a **Gemini API key** (stored locally with `chrome.storage`, sent
    only to Google) and pick a model in the footer. **⧉** copies the full transcript.
 
 ## Regenerate icons
