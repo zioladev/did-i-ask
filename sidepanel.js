@@ -448,7 +448,7 @@ async function onSend() {
   if (state.tools.length === 0) {
     appendError(
       state.needsActivation
-        ? "This page hasn't been scanned yet. Use “Scan pages automatically” above, or click the Refraktor toolbar icon to scan just this page."
+        ? "This page hasn't been scanned yet. Use “Scan pages automatically” above, or click the Did I Ask? toolbar icon to scan just this page."
         : 'No WebMCP tools found on this page. Try ↻ to re-scan, or open a page that exposes tools.',
     );
     return;
@@ -945,7 +945,7 @@ async function onHybridSend(text) {
   if (state.tools.length === 0) {
     appendError(
       state.needsActivation
-        ? 'This page hasn’t been scanned yet. Click the Refraktor toolbar icon to scan it.'
+        ? 'This page hasn’t been scanned yet. Click the Did I Ask? toolbar icon to scan it.'
         : 'No WebMCP tools found on this page. Try ↻ to re-scan.',
     );
     return;

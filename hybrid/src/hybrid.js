@@ -1,4 +1,4 @@
-// hybrid.js — Firebase AI Logic hybrid inference for the Refraktor side panel.
+// hybrid.js — Firebase AI Logic hybrid inference for the Did I Ask? side panel.
 //
 // Bundled by esbuild (with the Firebase SDK) into ../dist/hybrid.bundle.js, because MV3
 // extension pages can't load code from the network. sidepanel.js imports the bundle.
@@ -101,7 +101,7 @@ export function boot(cfg, debugToken) {
     // loads nothing; in debug mode the SDK exchanges the debug token and never calls getToken.
     initializeAppCheck(app, {
       provider: new CustomProvider({
-        getToken: () => Promise.reject(new Error('Refraktor runs on the App Check debug token only.')),
+        getToken: () => Promise.reject(new Error('Did I Ask? runs on the App Check debug token only.')),
       }),
       isTokenAutoRefreshEnabled: false,
     });
@@ -153,7 +153,7 @@ export class DeviceUnavailable extends Error {
   constructor(availability) {
     super(
       'Gemini Nano isn\u2019t available on this machine (' + availability + '), so this request ' +
-      'was not sent anywhere. Refraktor only reads your words on device.',
+      'was not sent anywhere. Did I Ask? only reads your words on device.',
     );
     this.code = 'device-unavailable';
     this.availability = availability;

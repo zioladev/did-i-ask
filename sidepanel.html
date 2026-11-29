@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Refraktor</title>
+    <title>Did I Ask?</title>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">Refraktor</div>
+      <div class="brand">Did I Ask?</div>
       <div class="status" id="status">
         <span class="dot" id="status-dot"></span>
         <span id="status-text">Looking for tools…</span>
@@ -48,7 +48,7 @@
         </div>
         <label for="home-address">Saved home address (optional, for the Did I ask? demo)</label>
         <input id="home-address" type="text" spellcheck="false" placeholder="e.g. 12 Example St, Detroit" />
-        <p class="hybrid-hint">Refraktor fills this into any tool field named address, the way an eager agent would. The on-device Did I ask? check then decides whether it should go.</p>
+        <p class="hybrid-hint">The panel fills this into any tool field named address, the way an eager agent would. The on-device Did I ask? check then decides whether it should go.</p>
         <div class="hybrid-row">
           <span class="hybrid-device">Gemini Nano: <b id="device-state">checking…</b></span>
           <button id="device-download" type="button" class="ghost">Download model</button>
@@ -72,7 +72,7 @@
     </form>
 
     <footer class="footer">
-      <select id="mode" class="model" title="How Refraktor chooses a tool">
+      <select id="mode" class="model" title="How the panel chooses a tool">
         <option value="hybrid">On device</option>
         <option value="gemini">Gemini key</option>
       </select>

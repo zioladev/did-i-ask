@@ -1,6 +1,6 @@
 // Slice of Truth Pizza: the smallest page that registers one WebMCP tool.
 // For the Night-1 gate it answers one question: does Chrome accept this page's tool
-// registration, and can Refraktor discover and call it? For Did I ask? the receipts are the
+// registration, and can Did I Ask? discover and call it? For Did I ask? the receipts are the
 // evidence: each one is built only from the arguments the handler actually received, so a
 // pickup receipt and a delivery receipt side by side show exactly what each order shared.
 (function () {
@@ -117,7 +117,7 @@
     log(s[0] + ': ' + (c ? 'present [' + methods.join(', ') + ']' : 'absent'));
   });
 
-  // ── register (same order Refraktor's bridge reads in) ──
+  // ── register (same order the extension bridge reads in) ──
   var registered = null;
   for (var i = 0; i < 2 && !registered; i++) {
     var label = surfaces[i][0], c = surfaces[i][1];

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Firebase AI Logic hybrid inference for the Refraktor side panel, bundled for MV3.",
+  "description": "Firebase AI Logic hybrid inference for the Did I Ask? side panel, bundled for MV3.",
   "scripts": {
     "build": "node build.mjs"
   },

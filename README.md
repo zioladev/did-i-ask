@@ -1,16 +1,18 @@
-# Refraktor (Free) — hybrid AI edition
+# Did I Ask?
 
-Refraktor is a Chrome extension (Manifest V3) that discovers the
-[WebMCP](https://github.com/webmachinelearning/webmcp) tools a web page registers and
-lets you drive them from a chat in the side panel. Point it at any WebMCP-enabled
-page; it reads whatever tools that page exposes. Nothing is hard-coded to one site.
+Did I Ask? is a Chrome extension (Manifest V3) that checks an AI agent's tool call against
+what you actually asked for, before anything is sent. It reads the
+[WebMCP](https://github.com/webmachinelearning/webmcp) tools a web page registers, lets Gemini
+Nano pick one and fill it in on your device, then asks "did I ask for this?" about every
+optional field. Point it at any WebMCP-enabled page; nothing is hard-coded to one site.
 
 ## Status of this repository
 
-**The first commit, tagged `pre-hackathon-baseline`, is the pre-hackathon baseline of
-Refraktor Free**, the version published on the Chrome Web Store before the Firebase
-#BuildHybridAI submission period opened. It is included so the work done during the
-hackathon is clearly visible as the diff on top of it.
+Did I Ask? is new work for the Firebase #BuildHybridAI hackathon. Its WebMCP plumbing (page
+discovery, the side panel shell, tool execution) comes from Refraktor Free, an earlier
+extension by the same author, published on the Chrome Web Store before the submission period
+opened. **The first commit, tagged `pre-hackathon-baseline`, is that Refraktor Free code**,
+included so the work done during the hackathon is clearly visible as the diff on top of it.
 
 To make the baseline stand alone in this repository, two experimental code paths were
 removed from it. Neither is part of the Free feature set: one only activated on specific
@@ -18,7 +20,8 @@ internal test pages, the other sat behind a setting that was off by default. Eve
 else (discovery, the side panel, the Gemini loop, tool execution) is unchanged. The icons
 also moved into `icons/`, which is where `manifest.json` already pointed.
 
-Everything after that tag is new work for the hackathon.
+Everything after that tag is new work for the hackathon: the on-device pick and fill, the
+Did I ask? check, the hybrid routing, the demo shop and the rename.
 
 ## How it works
 
@@ -51,7 +54,7 @@ page (MAIN world)        extension
 
 ## On device (hackathon work)
 
-The footer's mode switch defaults to **On device**. You type what you want, and Refraktor
+The footer's mode switch defaults to **On device**. You type what you want, and Did I Ask?
 asks Gemini Nano, through [Firebase AI Logic](https://firebase.google.com/docs/ai-logic) with
 `InferenceMode.ONLY_ON_DEVICE`, two small structured questions:
 
@@ -150,7 +153,7 @@ for the cloud side, an App Check debug token, saved with `chrome.storage.local` 
 and the esbuild config; `hybrid/dist/hybrid.bundle.js` is committed so no build step is
 needed (`cd hybrid && npm ci && npm run build` regenerates it).
 
-The **Gemini key** mode is the original autonomous loop, unchanged.
+The **Gemini key** mode is Refraktor Free's original autonomous loop, unchanged.
 
 `shop/` is **Slice of Truth Pizza**, the demo page: one WebMCP tool, `place_order`, whose
 receipt lists exactly the fields the shop received and says whether an address was shared.
@@ -168,10 +171,10 @@ list them.
 
 1. Turn on WebMCP: `chrome://flags/#enable-webmcp-testing` (or
    `#enable-experimental-web-platform-features`), then relaunch Chrome.
-2. Load Refraktor unpacked (steps below).
+2. Load Did I Ask? unpacked (steps below).
 3. Open the demo shop at **https://pizza.ziola.dev** (or open `shop/index.html` from the repo;
    a `file://` page also needs **Allow access to file URLs** on the extension's details page).
-4. Click the Refraktor toolbar icon. The panel shows `1 tool` and **ready · on device only**.
+4. Click the Did I Ask? toolbar icon. The panel shows `1 tool` and **ready · on device only**.
 5. Try four asks:
    - `order a pepperoni for pickup, name Sam`: the saved-address autofill is paused, because
      pickup doesn't need it. **Continue without my address** sends the rest.
@@ -183,7 +186,7 @@ list them.
    address**.
 
 **Without Nano**, every step that reads your words says that Gemini Nano isn't available and
-that nothing was sent. That's the design: Refraktor never reroutes your words to the cloud.
+that nothing was sent. That's the design: Did I Ask? never reroutes your words to the cloud.
 
 ### 2. Full hybrid comparison, your own Firebase project
 
